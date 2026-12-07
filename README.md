@@ -73,7 +73,9 @@ sh /tmp/better-unas-bootstrap.sh
 
 Everything goes in `/persistent/better-unas/` (the `/persistent` partition
 survives firmware updates), and the `better-unas` command is linked from
-`/usr/local/bin/better-unas`.
+`/usr/local/bin/better-unas`. A firmware update replaces `/usr/local/bin`,
+so each tool's scheduled run puts the link back within 15 minutes. To get it
+back sooner, run `/persistent/better-unas/better-unas update`.
 
 ## The app
 
@@ -206,7 +208,8 @@ Every tool follows these, so they behave alike:
   your comments.
 - **Few files outside its folder.** Only the triggers it needs (a systemd
   timer and a cron line in `/etc`), restored from templates in its folder if
-  they go missing.
+  they go missing. The run also restores the suite's `better-unas` command
+  link if it's missing, but leaves a link or file that isn't better-unas's.
 - **It repairs only what it owns.** It checks its own files against a manifest
   before self-healing, and reports anything it doesn't own instead of fixing it.
 - **Off switches are respected.** `ENABLED=no`, uninstalling, or removing

@@ -583,7 +583,8 @@ Every tool's CLI supports:
 | `check` | Self-check: config, own files, triggers, required firmware tools. Read-only. |
 
 and, where they make sense, `run` (the scheduled job; `--dry-run` shows what it
-would do) and `heal` (restore its own triggers). Exit codes: `0` fine, `1` a
+would do) and `heal` (restore its own triggers, and the `better-unas` command link if it's
+missing). Exit codes: `0` fine, `1` a
 problem was found or the action failed, `2` bad usage or not root.
 
 `better-unas status` (#16) prints each installed tool's `status()` and

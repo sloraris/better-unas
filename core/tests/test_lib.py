@@ -26,6 +26,7 @@ from core.lib import busy               # noqa: E402
 from core.lib import config as C        # noqa: E402
 from core.lib import settings as S      # noqa: E402
 from core.lib.alerts import RESOLVED_KEEP, Alerts  # noqa: E402
+from core.lib import tool as lib_tool  # noqa: E402
 from core.lib.tool import Tool          # noqa: E402
 
 SCHEMA = {"contract": 1, "groups": [{"id": "general", "title": "General", "fields": [
@@ -117,6 +118,56 @@ class Triggers(ToolFolder):
         self.assertEqual(len(self.tool.remove_triggers(False)), 3)
         self.assertFalse(self.systemd.enabled)
         self.assertEqual(os.listdir(os.path.join(self.etc, "cron.d")), [])
+
+
+class CommandLink(ToolFolder):
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.home, "better-unas"), "w") as f:
+            f.write("#!/usr/bin/env python3\n")
+        self.bin = os.path.join(self.home, "usr-local-bin")
+        os.makedirs(self.bin)
+        self.tool.link = os.path.join(self.bin, "better-unas")
+        self.entry = os.path.join(self.tool.home, "better-unas")   # the resolved home
+
+    def test_only_the_default_home_gets_a_link(self):
+        t = Tool("demo-tool", os.path.join(self.base, "demo_tool.py"), etc=self.etc)
+        self.assertIsNone(t.link)
+        self.assertEqual(lib_tool.LINK, "/usr/local/bin/better-unas")
+
+    def test_a_missing_link_is_restored_by_heal(self):
+        fixed = self.tool.heal(False)
+        self.assertIn(f"restored the command link {self.tool.link}", fixed)
+        self.assertEqual(os.readlink(self.tool.link), self.entry)
+        self.assertEqual(self.tool.heal(False), [])
+
+    def test_dry_heal_leaves_it_missing(self):
+        self.assertEqual(self.tool.heal_link(True), [f"restored the command link {self.tool.link}"])
+        self.assertFalse(os.path.lexists(self.tool.link))
+
+    def test_a_broken_link_into_the_home_is_rewritten(self):
+        os.symlink(os.path.join(self.home, "old-entry"), self.tool.link)
+        self.assertEqual(self.tool.heal_link(False), [f"rewrote the command link {self.tool.link}"])
+        self.assertEqual(os.readlink(self.tool.link), self.entry)
+
+    def test_someone_elses_link_or_file_is_left_alone(self):
+        other = os.path.join(self.bin, "elsewhere")
+        open(other, "w").close()
+        os.symlink(other, self.tool.link)
+        self.assertEqual(self.tool.heal_link(False), [])
+        self.assertEqual(os.readlink(self.tool.link), other)
+        os.remove(self.tool.link)
+        open(self.tool.link, "w").close()
+        self.assertEqual(self.tool.heal_link(False), [])
+        self.assertFalse(os.path.islink(self.tool.link))
+
+    def test_nothing_without_an_entry_point_or_bin_folder(self):
+        os.remove(self.entry)
+        self.assertEqual(self.tool.heal_link(False), [])
+        with open(self.entry, "w") as f:
+            f.write("x")
+        os.rmdir(self.bin)
+        self.assertEqual(self.tool.heal_link(False), [])
 
 
 class Manifest(ToolFolder):
