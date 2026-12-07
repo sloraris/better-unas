@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### better-unas
+
+- Each tool's scheduled run now puts back the `better-unas` command link
+  (`/usr/local/bin/better-unas`) when it's missing. A firmware update replaces
+  `/usr/local/bin`, which used to leave the tools running with no command.
+  Only an install in `/persistent/better-unas` is healed, and a link or file
+  that points elsewhere is left alone.
+
 ## v0.2.0 (2026-11-23)
 
 The first release with one version for the whole suite. Tested on a UNAS

@@ -14,6 +14,11 @@ The timer is <name>.timer. Self-healing rewrites a trigger only while the
 tool's own files match the manifest install wrote, so a changed or half-copied
 folder is reported, never trusted.
 
+Self-healing also puts back the suite's `better-unas` command link
+(/usr/local/bin is on the system partition, which a firmware update replaces),
+for an install in the default home only, and only when the link is missing or
+already pointed into that home.
+
 Standard library only.
 """
 
@@ -28,6 +33,11 @@ from core.lib import busy, notify, util
 from core.lib import settings as S
 from core.lib.alerts import Alerts
 from core.lib.config import Config
+
+# The suite's default home and its command link (core/install.py has the same).
+DEFAULT_HOME = "/persistent/better-unas"
+LINK = "/usr/local/bin/better-unas"
+ENTRY = "better-unas"
 
 # Files in a tool's folder that are its own data, not code: never in the manifest.
 DATA = ("config", "state.json", ".lock", "manifest.sha256", "tool.conf.uninstalled", busy.FILE)
@@ -53,6 +63,8 @@ class Tool:
         self.schema = S.load_schema(os.path.join(self.base, "settings.json"))
         self.timer_unit = f"{name}.timer"
         self.etc = etc
+        # The command link is healed only for an install in the default home.
+        self.link = LINK if os.path.realpath(self.home) == os.path.realpath(DEFAULT_HOME) else None
         self.sh = util.sh
         self.which = shutil.which
 
@@ -200,7 +212,36 @@ class Tool:
             if not dry:
                 self.sh("systemctl", "daemon-reload")
                 self.sh("systemctl", "enable", "--now", self.timer_unit)
-        return fixed
+        return fixed + self.heal_link(dry)
+
+    def heal_link(self, dry):
+        """Put back the `better-unas` command link when it's missing or points
+        into this home but not at the entry point. A link elsewhere or a real
+        file is someone else's and is left alone. Returns what was fixed."""
+        if not self.link:
+            return []
+        entry = os.path.join(self.home, ENTRY)
+        if not os.path.isfile(entry) or not os.path.isdir(os.path.dirname(self.link)):
+            return []
+        if os.path.islink(self.link):
+            target = os.readlink(self.link)
+            if target == entry:
+                return []
+            ours = os.path.realpath(os.path.dirname(target) or "/") == os.path.realpath(self.home)
+            if os.path.exists(self.link) and not ours:
+                return []
+            what = "rewrote"
+        elif os.path.lexists(self.link):
+            return []
+        else:
+            what = "restored"
+        if not dry:
+            tmp = self.link + ".new"
+            if os.path.lexists(tmp):
+                os.remove(tmp)
+            os.symlink(entry, tmp)
+            os.replace(tmp, self.link)
+        return [f"{what} the command link {self.link}"]
 
     def remove_triggers(self, dry):
         removed = []
