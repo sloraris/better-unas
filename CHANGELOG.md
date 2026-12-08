@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### better-unas
+
+- Snooze a day or set a maintenance window from the Calendar: `z` snoozes or
+  unsnoozes the selected day, and `m` asks for a first and last day and a
+  note. Both work in the day details too. Routine tests and scheduled scrubs
+  keep clear of those days; urgent jobs and anything started by hand still
+  run. A routine test or scheduled scrub already running when the day starts
+  gives way. Snoozed days are marked `z` on the month. The same from the
+  command line: `better-unas snooze <day>`, `maintenance <first> <last>
+  [note]` and `unsnooze <day>`; `status` lists them.
+- They're kept in `holds.json` in the suite folder and reach every tool
+  through the busy registry, as `scheduled`-tier windows of kind `snoozed`.
+
+### scrub-repair
+
+- Scheduled scrub nights skip snoozed days and maintenance windows, moving
+  on to the next night.
+
 ## v0.2.1 (2026-12-07)
 
 ### better-unas

@@ -31,6 +31,7 @@ ROLES = {
 STATUS = {
     "ok": "good", "failed": "bad", "warning": "warn", "running": "accent",
     "planned": "warn", "scrub": "accent", "backup": "accent", "update": "warn",
+    "snoozed": "accent",
 }
 
 COLOR_NAMES = {"good": "green", "warn": "yellow", "bad": "red", "accent": "cyan"}

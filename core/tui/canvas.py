@@ -16,7 +16,7 @@ UNICODE = {
     "left": "‹", "right": "›", "sep": "│",
     # status glyphs (docs/tui-style.md §3)
     "ok": "✓", "failed": "✗", "warning": "!", "running": "▶", "planned": "○",
-    "scrub": "↻", "backup": "⇡", "note": "↳", "update": "▲",
+    "scrub": "↻", "backup": "⇡", "note": "↳", "update": "▲", "snoozed": "z",
     "deg": "°", "mid": "·",
 }
 ASCII = {
@@ -25,7 +25,7 @@ ASCII = {
     "up": "^", "down": "v", "more": "~", "marker": ">", "dot": "*",
     "left": "<", "right": ">", "sep": "|",
     "ok": "+", "failed": "x", "warning": "!", "running": ">", "planned": "o",
-    "scrub": "s", "backup": "b", "note": "-", "update": "^",
+    "scrub": "s", "backup": "b", "note": "-", "update": "^", "snoozed": "z",
     "deg": "", "mid": "-",
 }
 

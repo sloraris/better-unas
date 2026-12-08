@@ -21,6 +21,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from core import plugins as P                       # noqa: E402
+from core.lib import holds as H                     # noqa: E402
 from core.tui import calendar as cal                # noqa: E402
 from core.tui import widgets as W                   # noqa: E402
 from core.tui.app import App                        # noqa: E402
@@ -196,6 +197,77 @@ class GridTests(CalendarFixture):
         self.assertIn("+----------+----------+", text)
         body = text.split("\n", 3)[3].rsplit("\n", 4)[0]
         self.assertTrue(all(ord(ch) < 128 for ch in body))
+
+
+class SnoozeTests(CalendarFixture):
+    """z and m: snoozed days and maintenance windows (core/lib/holds.py)."""
+
+    def open(self):
+        app = self.make_app({"today": D(2026, 11, 22), "days": {D(2026, 11, 23): [chip("planned", "3")]}})
+        app.home = self.home            # set by the launcher; tests and the demo have none
+        app.press("2")
+        return app
+
+    def holds(self):
+        return H.load(self.home)
+
+    def test_z_snoozes_the_selected_day_and_z_again_removes_it(self):
+        app = self.open()
+        self.assertIn("z snooze", self.term.text())
+        text = app.press("z")
+        self.assertIn("Set the snoozed day Sun 22 Nov", text)
+        (h,) = self.holds()
+        self.assertEqual((h["first"], h["last"], h["kind"]), (D(2026, 11, 22), D(2026, 11, 22), "snooze"))
+        lines = self.lines()
+        self.assertIn("┃ 22 z     ┃", lines[15])           # the mark; "today" no longer fits
+        self.assertIn(("z", "unsnooze"), app.screen.keys())  # the toast covers the key bar for now
+        self.assertIn("z snoozed", lines[23])               # legend
+        entry = app.screen.data["days"][D(2026, 11, 22)][0]
+        self.assertEqual((entry["status"], entry["text"]), ("snoozed", "Snoozed day Sun 22 Nov"))
+        self.assertIn("Removed the snoozed day Sun 22 Nov", app.press("z"))   # one day: no confirm
+        self.assertEqual(self.holds(), [])
+
+    def test_a_past_day_cant_be_snoozed(self):
+        app = self.open()
+        self.assertIn("Not snoozed: Sat 21 Nov 2026 has already passed", app.press("left", "z"))
+        self.assertEqual(self.holds(), [])
+
+    def test_m_sets_a_maintenance_window_then_z_in_the_day_details_removes_it(self):
+        app = self.open()
+        text = app.press("right", "m")
+        self.assertIn("Maintenance from (YYYY-MM-DD): 2026-11-23", text)
+        text = app.press("enter")
+        self.assertIn("Maintenance through (YYYY-MM-DD or +days, then a note): 2026-11-23", text)
+        app.press(*(["backspace"] * 10), "+", "2", " ", "c", "o", "p", "y", "enter")
+        (h,) = self.holds()
+        self.assertEqual((h["first"], h["last"], h["kind"], h["note"]),
+                         (D(2026, 11, 23), D(2026, 11, 25), "maintenance", "copy"))
+        self.assertIn("Set the maintenance window 23 Nov to 25 Nov (copy)", self.term.text())
+        text = app.press("right", "enter")                  # Tue 24 Nov's details
+        self.assertIn(" Snoozed\n z Maintenance window 23 Nov to 25 Nov (copy)", text)
+        self.assertIn("urgent and manual jobs still\n     run.", text)
+        app.press("z", "n")                                 # several days: asks first
+        self.assertEqual(len(self.holds()), 1)
+        text = app.press("z", "y")
+        self.assertEqual(self.holds(), [])
+        self.assertIn("Removed the maintenance window 23 Nov to 25 Nov (copy)", text)
+        self.assertNotIn("Maintenance window", text.split("Removed")[0])     # details re-read
+
+    def test_a_bad_date_sets_nothing_and_esc_cancels(self):
+        app = self.open()
+        app.press("m", "esc")
+        self.assertEqual(self.holds(), [])
+        text = app.press("m", *(["backspace"] * 10), "s", "o", "o", "n", "enter")
+        self.assertIn("Not set: not a date: 'soon'", text)
+        self.assertEqual(self.holds(), [])
+
+    def test_without_a_home_or_in_the_preview_there_are_no_snooze_keys(self):
+        app = self.make_app({"days": {}})
+        text = app.press("2")
+        self.assertNotIn("snooze", text)
+        app.press("z")
+        self.assertEqual(self.holds(), [])
+        self.assertIsNone(cal.preview(app.contexts["alpha"], app.plugins["alpha"]).snooze)
 
 
 class DetailTests(unittest.TestCase):

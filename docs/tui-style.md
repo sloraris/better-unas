@@ -230,7 +230,8 @@ A setting's help answers three things, in this order, in at most three short lin
 | S197 (a SMART attribute: S plus its id) | attribute 197, ID 197, a bare 197 |
 | update (better-unas to a new version) | upgrade, pull, reinstall |
 | install / uninstall (a tool) | enable / disable |
-| snooze (skip a drive until a date) | pause, mute |
+| snooze (skip a drive until a date; keep routine and scheduled jobs off a day) | pause, mute |
+| maintenance window (snoozed days, first to last, set with `m`) | outage, blackout, freeze |
 
 ## 9. Contract changes this needs
 

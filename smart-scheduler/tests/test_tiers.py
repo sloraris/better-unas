@@ -104,6 +104,50 @@ class TierTests(unittest.TestCase):
         self.run_at(night)
         self.assertEqual(self.posts(), [])
 
+    def snoozed(self, day):
+        """A snoozed day as the busy registry hands it over (core/lib/holds.py)."""
+        start = dt.datetime.combine(day, dt.time(), tzinfo=TZ)
+        return busy.Busy(start, start + dt.timedelta(days=1), f"snoozed day {day:%a %d %b}", "snoozed",
+                         "better-unas", "scheduled")
+
+    def test_a_snoozed_day_holds_routine_tests_but_not_urgent_ones(self):
+        self.fake.history["4"] = []                      # never tested: a routine baseline
+        night = NOON.replace(hour=1) + dt.timedelta(days=1)
+        self.others = [self.snoozed(night.date())]
+        self.run_at(night)
+        self.assertEqual(self.posts(), ["6"])            # Drive 6's rise is urgent: it still runs
+        self.fake.calls.clear()
+        self.fake.attrs["SERIAL6"] = {"198": 10}
+        self.state["drives"]["SERIAL6"] = {}
+        self.run_at(night + dt.timedelta(hours=1))
+        self.assertEqual(self.posts(), [])               # Drive 4's baseline waits
+        self.others = []
+        self.run_at(night + dt.timedelta(days=1))
+        self.assertEqual(self.posts(), ["4"])
+
+    def test_a_routine_test_gives_way_when_a_snoozed_day_starts(self):
+        self.fake.attrs["SERIAL6"] = {"198": 10}
+        self.running("3")
+        self.state["drives"]["SERIAL3"] = {"running_tier": "routine"}
+        self.others = [self.snoozed(NOON.date())]
+        self.run_at(NOON)
+        self.assertEqual(self.commands, [("smartctl", "-X", "/dev/SERIAL3")])
+
+    def test_the_planner_moves_a_routine_test_past_snoozed_days(self):
+        self.fake.attrs["SERIAL6"] = {"198": 10}
+        self.state["drives"]["SERIAL6"] = {}
+        self.fake.history["4"] = []
+        first = NOON.date() + dt.timedelta(days=1)
+        windows = [self.snoozed(first), self.snoozed(first + dt.timedelta(days=1))]
+        ss.now = lambda: NOON
+        drives = ss.evaluate_drives(self.cfg, self.fake.storage, "uid", self.state,
+                                    ss.Alerts(self.cfg, self.state, True))
+        plan = ss.planner.plan(self.fake.storage, drives, self.state, self.cfg, NOON,
+                               windows=[ss.planner.Window(w.start, w.end, w.label, w.kind, w.tier) for w in windows])
+        self.assertEqual((plan[0]["serial"], plan[0]["night"]), ("SERIAL4", (first + dt.timedelta(days=2)).isoformat()))
+        skipped = {s["night"]: s["reasons"] for s in plan.skipped}
+        self.assertTrue(any("snoozed day" in r for r in skipped[first.isoformat()]), skipped)
+
     def running(self, slot, test_id=33):
         disk = next(d for d in self.fake.storage["disks"] if str(d["slotId"]) == slot)
         test = {"id": test_id, "type": "extended", "status": "inProgress", "result": "",

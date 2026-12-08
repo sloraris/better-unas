@@ -715,7 +715,7 @@ its own `busy.json` with `TOOL.publish_busy(windows, now)`, where a window is
 `TOOL.others_busy(now)`, which returns `Busy(start, end, label, kind, tool,
 tier)` tuples that haven't ended. `label` is said in reasons ("would overlap
 scrub-repair scrub"), so it reads on its own. `kind` is `running`,
-`planned`, `scrub` or `backup`.
+`planned`, `scrub`, `backup` or `snoozed`.
 
 `tier` says how much a job matters, highest first:
 
@@ -739,6 +739,16 @@ scrub-repair scrub"), so it reads on its own. `kind` is `running`,
   services), so they give way at once instead of at their next timer run.
 - A file not rewritten for two days is ignored. Turning a tool off and
   uninstalling it withdraw its windows; updates keep the file.
+- **Snoozed days and maintenance windows** (`core/lib/holds.py`), set by hand
+  with `z` and `m` on the Calendar or `better-unas snooze` and `maintenance`,
+  live in the suite folder's `holds.json`. `others_busy` returns each as a
+  window from `better-unas` of kind `snoozed` and tier `scheduled`, covering
+  whole local days. So routine and scheduled jobs stay clear of them and
+  urgent and manual jobs don't, without a tool doing anything of its own. They
+  never go stale, and a running job at their own tier gives way to them too,
+  so a scheduled scrub stops when a snoozed day starts. A tool that plans by
+  calendar rather than by window (scrub-repair's scrub nights) skips the
+  nights they touch: `holds.windows(home, now)`.
 - smart-scheduler publishes its running and planned tests (urgent for a rise
   or a retry, routine otherwise; a test started by hand or outside it counts
   as manual), and UniFi's scrubs and backup windows as it reads them (with

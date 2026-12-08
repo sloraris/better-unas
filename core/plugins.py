@@ -75,7 +75,7 @@ SHARED_KEYS = S.SHARED_KEYS
 STATES = ("ok", "warn", "error", "off", "unknown")
 TONES = ("normal", "good", "warn", "bad", "dim")
 # Status kinds an item may show as a glyph before its value (core/tui/theme.py STATUS).
-STATUS_KINDS = ("ok", "failed", "warning", "running", "planned", "scrub", "backup", "update")
+STATUS_KINDS = ("ok", "failed", "warning", "running", "planned", "scrub", "backup", "update", "snoozed")
 LEVELS = ("error", "warn", "info")
 
 
