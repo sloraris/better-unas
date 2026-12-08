@@ -269,10 +269,11 @@ class Table:
     def status_cell(canvas, y, x, w, align, c, sel):
         """("status", kind, text[, aside]): the status glyph and text in the
         kind's tone (canvas.status), then the aside dim. kind None: no glyph,
-        the text plain (so a column of statuses can have quiet rows)."""
+        the text plain (so a column of statuses can have quiet rows). Empty
+        text: the glyph alone, so it fits a one-character column."""
         kind, text = c[1], str(c[2])
         aside = str(c[3]) if len(c) > 3 and c[3] else ""
-        glyph = canvas.symbols[kind] + " " if kind else ""
+        glyph = canvas.symbols[kind] + (" " if text or aside else "") if kind else ""
         full = glyph + text + ("  " + aside if aside else "")
         s = pad(full, w, align, canvas.symbols["more"])
         if sel:

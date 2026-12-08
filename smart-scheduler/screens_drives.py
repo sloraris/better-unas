@@ -609,7 +609,8 @@ def _cap(s):
 class DrivesScreen:
     title = "Drives"
 
-    COLUMNS = [("Drive", 5, "right"), ("Model", None), ("Temp", 5, "right"), ("Last test", 17),
+    # The first column marks a snoozed drive with the Calendar's snoozed glyph.
+    COLUMNS = [("", 1), ("Drive", 5, "right"), ("Model", None), ("Temp", 5, "right"), ("Last test", 17),
                ("Next test", 17), ("Every", 5, "right")]
     PANEL_H = 3
 
@@ -653,7 +654,7 @@ class DrivesScreen:
         out = []
         for d in self.data["drives"]:
             temp = (d.get("disk") or {}).get("temperature")
-            out.append([str(d["slot"]), d.get("model", "?"),
+            out.append([("status", "snoozed", "") if d.get("snooze") else "", str(d["slot"]), d.get("model", "?"),
                         f"{temp}{deg}C" if temp is not None else ("unknown", "dim"),
                         last_cell(ss, d, now), next_cell(d, now),
                         "" if d.get("excluded") or not d.get("interval") else f"{d['interval']}d"])

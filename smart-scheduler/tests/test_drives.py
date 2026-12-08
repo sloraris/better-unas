@@ -121,7 +121,7 @@ def list_rows(text):
     """{slot: line} for the Drives list's rows."""
     out = {}
     for line in text.splitlines()[3:]:
-        m = re.match(r"^ [›> ]\s+(\d+) ", line)
+        m = re.match(r"^ [›> ] [z ]\s+(\d+) ", line)          # z: a snoozed drive
         if m:
             out[m.group(1)] = line
     return out
@@ -143,6 +143,10 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.assertIn("✓ Tue 03 Nov", rows["3"])               # the last test, passed
         self.assertIn("never", rows["2"])
         self.assertIn("○ Wed 25 Nov", rows["6"])               # next planned: after the snooze
+        self.assertRegex(rows["6"], r"^   z     6 ")              # the snoozed drive is marked
+        self.assertFalse(any(r[3] == "z" for k, r in rows.items() if k != "6"))
+        y = text.splitlines().index(rows["6"])
+        self.assertEqual(self.term.surface.tone_at(y, 3), "accent")      # the Calendar's snoozed tone
         self.assertIn("Sun 21 Feb 2027", rows["1"])            # after the running test; year shown
         self.assertIn("48°C", rows["4"])
         self.assertIn("┌─ Drive 1 · ST4000VN006-3CW104 · SERIAL1 ", text)

@@ -15,6 +15,11 @@
 - They're kept in `holds.json` in the suite folder and reach every tool
   through the busy registry, as `scheduled`-tier windows of kind `snoozed`.
 
+### smart-scheduler
+
+- The Drives list marks a snoozed drive with a `z` at the far left, in the
+  same tone as snoozed days on the Calendar.
+
 ### scrub-repair
 
 - Scheduled scrub nights skip snoozed days and maintenance windows, moving
