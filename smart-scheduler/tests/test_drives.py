@@ -21,6 +21,7 @@ from test_calendar import CalendarFixture, patch, with_history
 from test_scheduling import ss
 
 import actions as real_actions  # noqa: E402  (smart_scheduler.py put its folder on sys.path)
+import screens_drives as sd  # noqa: E402
 
 Check = real_actions.Check
 RUNNING = Check("running", "a SMART test is already running on Drive 1", False)
@@ -121,10 +122,35 @@ def list_rows(text):
     """{slot: line} for the Drives list's rows."""
     out = {}
     for line in text.splitlines()[3:]:
-        m = re.match(r"^ [›> ] [z ]\s+(\d+) ", line)          # z: a snoozed drive
+        m = re.match(r"^ [›> ] .{5}\s+(\d+) ", line)          # the five-character marker column
         if m:
             out[m.group(1)] = line
     return out
+
+
+class MarkerTests(unittest.TestCase):
+    """markers(): the Drives list's state column, worst first."""
+
+    def test_order_cap_and_exclusion(self):
+        m = sd.markers
+        self.assertEqual(m({"last": "x"}), [])
+        self.assertEqual(m({}), ["baseline"])
+        self.assertEqual(m({"error": True}), ["failed"])               # no history: no baseline claim
+        self.assertEqual(m({"last": "x", "risk": ["UniFi state degraded"]}), ["risk"])
+        self.assertEqual(m({"last_failed": True, "risk": ["r"], "rising": True, "snooze": {}}),
+                         ["failed", "risk", "warning"])                   # at most three
+        self.assertEqual(m({"last": "x", "rising": True, "snooze": {"until": 1}}), ["warning", "snoozed"])
+        self.assertEqual(m({"excluded": True, "last_failed": True, "snooze": {"until": 1}}), ["excluded"])
+
+    def test_assess_reports_unifi_risk_and_a_rise_apart(self):
+        cfg, t = ss.Config("/nonexistent"), ss.now()
+        risky = ss.planner.assess(cfg, {"serial": "S", "state": "degraded", "riskReasons": ["badSectors"]},
+                                  [], {}, None, t)
+        self.assertEqual((risky["risk"], risky["rising"]),
+                         (["UniFi risk: badSectors", "UniFi state degraded"], False))
+        rose = ss.planner.assess(cfg, {"serial": "S", "state": "optimal"}, [], {"197": 3}, {"197": 1}, t)
+        self.assertEqual((rose["risk"], rose["rising"]), ([], True))
+        self.assertEqual(sd.markers(dict(risky, last="x")), ["risk"])
 
 
 class DrivesScreenTests(DrivesFixture, unittest.TestCase):
@@ -143,10 +169,12 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.assertIn("✓ Tue 03 Nov", rows["3"])               # the last test, passed
         self.assertIn("never", rows["2"])
         self.assertIn("○ Wed 25 Nov", rows["6"])               # next planned: after the snooze
-        self.assertRegex(rows["6"], r"^   z     6 ")              # the snoozed drive is marked
-        self.assertFalse(any(r[3] == "z" for k, r in rows.items() if k != "6"))
-        y = text.splitlines().index(rows["6"])
-        self.assertEqual(self.term.surface.tone_at(y, 3), "accent")      # the Calendar's snoozed tone
+        marks = {k: r[3:8].strip() for k, r in rows.items()}
+        # 1's running test is its first; 4 failed and never passed; 5 and 6 rose; 6 is snoozed too.
+        self.assertEqual(marks, {"1": "◇", "2": "◇", "3": "", "4": "✗ ◇", "5": "!", "6": "! ◇ z", "7": "◇"})
+        lines = text.splitlines()
+        tone = lambda slot, i: self.term.surface.tone_at(lines.index(rows[slot]), 3 + i)
+        self.assertEqual((tone("4", 0), tone("6", 0), tone("6", 2), tone("6", 4)), ("bad", "warn", "normal", "accent"))
         self.assertIn("Sun 21 Feb 2027", rows["1"])            # after the running test; year shown
         self.assertIn("48°C", rows["4"])
         self.assertIn("┌─ Drive 1 · ST4000VN006-3CW104 · SERIAL1 ", text)

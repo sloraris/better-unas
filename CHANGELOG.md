@@ -17,8 +17,11 @@
 
 ### smart-scheduler
 
-- The Drives list marks a snoozed drive with a `z` at the far left, in the
-  same tone as snoozed days on the Calendar.
+- The Drives list shows up to three state markers at the far left of each
+  drive, worst first: `✗` the last test failed or the history can't be read,
+  `▲` UniFi flags the drive (a risk reason or a non-optimal state), `!` a
+  watched SMART count rose with no clean test since, `◇` no extended test
+  has passed yet (it needs a baseline), `z` snoozed, `–` excluded.
 
 ### scrub-repair
 

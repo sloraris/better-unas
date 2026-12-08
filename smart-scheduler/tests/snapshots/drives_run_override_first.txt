@@ -2,14 +2,14 @@
 │    1 Home     │  2 Calendar   │   3 Drives    │   4 Alerts    │  5 Settings  │
 └──────────────────────────────────────────────────────────── smart-scheduler ─┘
 
-     Drive Model                Temp Last test         Next test         Every
-         1 ST4000VN006-3CW104   41°C never             ○ Thu 26 Nov        90d
- ›       2 ST4000VN006-3CW104   42°C never             ○ Fri 27 Nov        90d
-         3 WDC WD40EFRX-68N32…  38°C never             ○ Sat 28 Nov        90d
-         4 W┌─ Confirm ───────────────────────────────────────────┐        60d
-         5 W│                                                     │        60d
-         6 W│ Start an extended test on Drive 2 (SERIAL2) anyway? │        30d
-         7 W│                                                     │        60d
+         Drive Model            Temp Last test         Next test         Every
+   ◇         1 ST4000VN006-3C…  41°C never             ○ Thu 26 Nov        90d
+ › ◇         2 ST4000VN006-3C…  42°C never             ○ Fri 27 Nov        90d
+   ◇         3 WDC WD40EFRX-6…  38°C never             ○ Sat 28 Nov        90d
+   ◇        ┌─ Confirm ───────────────────────────────────────────┐        60d
+   ◇        │                                                     │        60d
+   ! ◇      │ Start an extended test on Drive 2 (SERIAL2) anyway? │        30d
+   ◇        │                                                     │        60d
             │ These checks fail:                                  │
             │ can override  drive busy (160128 KB/s)              │
             │ can override  would overlap pool 2's data scrub     │

@@ -170,8 +170,12 @@ Every action takes the run lock, and with `--dry-run` nothing changes.
   it's planned, and why a night was skipped. The plan runs forward until
   every drive has one test. ([capture](../docs/screens/calendar.txt))
 - **Drives:** every drive's number, model, temperature, last and next test
-  (✓ passed, ✗ failed, ▶ running, ○ planned, ! due now) and interval, a `z`
-  at the far left of a snoozed drive, with
+  (✓ passed, ✗ failed, ▶ running, ○ planned, ! due now) and interval. Up to
+  three markers at the far left say where a drive stands, worst first: `✗`
+  its last test failed or its history can't be read, `▲` UniFi flags the
+  drive itself (a risk reason or a state other than optimal), `!` a watched
+  SMART count rose with no clean test since, `◇` no extended test has passed
+  yet (the next sets the baseline), `z` snoozed, `–` excluded. With
   the selected drive's serial and where it stands in a panel below. Enter
   opens one drive: a Schedule panel (last and next test, why: `baseline`,
   `retry`, `warning signs`, `snoozed`, `excluded`, or `default interval`,

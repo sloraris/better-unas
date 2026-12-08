@@ -189,7 +189,9 @@ class ListView:
 
 class Table:
     """Columns and rows. columns: (title, width) or (title, width, align);
-    width None shares what's left. Cells are strings or (string, tone)."""
+    width None shares what's left. Cells are strings, (string, tone),
+    ("status", kind, text[, aside]) or ("marks", [kind, ...]): status glyphs
+    side by side, each in its kind's tone."""
 
     def __init__(self, columns, rows=(), selectable=True, empty="Nothing to show."):
         self.columns = [c if len(c) == 3 else (c[0], c[1], "left") for c in columns]
@@ -259,11 +261,22 @@ class Table:
             for (title, _, align), w, c in zip(self.columns, widths, self.rows[i] + [""] * len(widths)):
                 if isinstance(c, tuple) and len(c) >= 3 and c[0] == "status":
                     self.status_cell(body, y, x, w, align, c, sel)
+                elif isinstance(c, tuple) and len(c) == 2 and c[0] == "marks":
+                    self.marks_cell(body, y, x, w, c[1], sel)
                 else:
                     text, tone = cell(c)
                     body.text(y, x, pad(text, w, align, more), "selected" if sel else tone)
                 x += w + 1
         _indicators(body, self.scroll.top, body.height, len(self.rows))
+
+    @staticmethod
+    def marks_cell(canvas, y, x, w, kinds, sel):
+        """Status glyphs one space apart, as many as fit in w, each in its tone."""
+        for kind in kinds:
+            if w < 1:
+                return
+            canvas.text(y, x, canvas.symbols[kind], "selected" if sel else STATUS[kind], bold=kind in ("failed", "risk"))
+            x, w = x + 2, w - 2
 
     @staticmethod
     def status_cell(canvas, y, x, w, align, c, sel):
