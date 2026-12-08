@@ -268,24 +268,34 @@ def scheduled_due(t, frequency, start_day, last_done):
     return last_done is None or last_done.date() < begun
 
 
-def scheduled_nights(t, until, frequency, start_day, window, last_done, nights_needed=1):
+SKIP_LIMIT = 120           # nights a run of snoozed days can push a scrub along
+
+
+def scheduled_nights(t, until, frequency, start_day, window, last_done, nights_needed=1, skip=None):
     """[(start, end)] of the planned scrub nights from t until `until`. While
     this period's scrub hasn't finished, the next `nights_needed` windows
     that haven't ended; then `nights_needed` nights from each later
-    period's start day."""
+    period's start day. A night skip(start, end) is true for (a snoozed day)
+    doesn't count: the scrub moves on to the next night."""
+    skip = skip or (lambda a, b: False)
     out = []
+
+    def take(day, count, after=None):
+        got, tries = [], 0
+        while len(got) < count and tries < count + SKIP_LIMIT:
+            start, end = window_on(day, window, t.tzinfo)
+            if (after is None or end > after) and not skip(start, end):
+                got.append((start, end))
+            day += dt.timedelta(days=1)
+            tries += 1
+        return got
+
     begun = period_start(t.date(), frequency, start_day)
     if scheduled_due(t, frequency, start_day, last_done):
-        day = t.date() - dt.timedelta(days=1)
-        while len(out) < nights_needed:
-            start, end = window_on(day, window, t.tzinfo)
-            if end > t:
-                out.append((start, end))
-            day += dt.timedelta(days=1)
+        out += take(t.date() - dt.timedelta(days=1), nights_needed, after=t)
     first = next_period(begun, frequency, start_day)
     while first <= until.date():
-        for i in range(nights_needed):
-            out.append(window_on(first + dt.timedelta(days=i), window, t.tzinfo))
+        out += take(first, nights_needed)
         first = next_period(first, frequency, start_day)
     return [(a, b) for a, b in out if a < until]
 

@@ -8,6 +8,11 @@ marks (scrubs, backups), the second its chips (a status glyph and a short
 label, like a drive's slot). The selected day gets heavy side bars and
 today's number is reversed. Enter opens the day's details.
 
+`z` snoozes or unsnoozes the selected day and `m` sets a maintenance window
+(a first and last day), on the month and in the day details. Both are holds
+(core/lib/holds.py): routine tests and scheduled scrubs keep clear of those
+days, urgent and manual jobs still run. The core draws them itself, as marks.
+
 Everything is read again each time the screen opens and on `r`. Standard
 library only.
 """
@@ -16,6 +21,7 @@ import calendar
 import datetime as dt
 
 from .. import plugins as P
+from ..lib import holds as H
 from .theme import STATUS
 
 DAY = dt.timedelta(days=1)
@@ -41,8 +47,24 @@ def shift_month(d, n):
 
 # --------------------------------------------------------------------------- data
 
-def gather(sources, now):
-    """Read every source and merge them.
+HOLD_NOTE = "Routine tests and scheduled scrubs wait; urgent and manual jobs still run."
+
+
+def hold_entries(holds):
+    """{date: [entry]} for the snoozed days and maintenance windows."""
+    out = {}
+    for h in holds:
+        text = H.label(h)
+        for d in H.days_of(h):
+            out.setdefault(d, []).append({
+                "status": H.BUSY_KIND, "place": "mark", "section": "Snoozed", "tool": "better-unas",
+                "hold": h["id"], "text": text[0].upper() + text[1:],
+                "notes": [HOLD_NOTE, "z removes " + ("it" if h["first"] == h["last"] else "the whole window") + "."]})
+    return out
+
+
+def gather(sources, now, home=None):
+    """Read every source and merge them, with the holds in `home` first.
 
     sources: [(tool name, read)] where read() returns the tool's calendar(ctx).
     Returns {today, until, until_note, legend, days: {date: [entry]},
@@ -81,7 +103,120 @@ def gather(sources, now):
     else:
         out["problems"] = errors + out["problems"]
     out["today"] = out["today"] or now.date()
+    held = hold_entries(H.load(home))
+    for d, entries in held.items():
+        out["days"][d] = entries + out["days"].get(d, [])
+    if held:
+        out["legend"].append((H.BUSY_KIND, "snoozed"))
     return out
+
+
+class DaySnooze:
+    """`z` and `m` for a screen showing one selected day: snooze or unsnooze
+    the day, or set a maintenance window. `after()` runs once holds change."""
+
+    def __init__(self, ctx, home, after):
+        self.ctx, self.home, self.after = ctx, home, after
+        self.prompt = None        # (label, field, on_done) while asking for a date
+
+    @property
+    def busy(self):
+        return self.prompt is not None
+
+    def keys(self, day):
+        if self.prompt:
+            return self.prompt[1].keys()
+        held = H.covering(H.load(self.home), day) if day else []
+        return [("z", "unsnooze" if held else "snooze"), ("m", "maintenance")]
+
+    def key(self, k, day):
+        if self.prompt:
+            label, field, done = self.prompt
+            field.key(k)
+            if not field.editing:
+                self.prompt = None
+                if k == "enter":
+                    done(field.text)
+            return True
+        if day is None or k not in ("z", "m"):
+            return False
+        if k == "z":
+            self.toggle(day)
+        else:
+            self.ask("Maintenance from (YYYY-MM-DD)", day.isoformat(), self.maintenance_from)
+        return True
+
+    def ask(self, label, default, done):
+        field = self.ctx.widgets.TextField({"key": "PROMPT", "label": label, "type": "text", "default": default})
+        field.key("enter")        # start editing at once; this registers it as the active editor
+        self.prompt = (label, field, done)
+
+    def render(self, c):
+        """The date prompt, on the canvas's last line."""
+        if not self.prompt:
+            return
+        y = c.height - 1
+        label, field, _ = self.prompt
+        c.fill(y, 0, 1, c.width)
+        c.text(y, 1, label + ":", bold=True)
+        x = len(label) + 3
+        field.render(c.sub(y, x, 1, max(1, c.width - x - 1)))
+
+    # ------------------------------------------------------------ actions
+
+    def toggle(self, day):
+        ctx, now = self.ctx, self.ctx.now()
+        held = H.covering(H.load(self.home), day)
+        if held:
+            h = held[0]
+            if h["first"] != h["last"] and not ctx.confirm(
+                    f"Remove the {H.label(h)}?",
+                    [f"It covers {(h['last'] - h['first']).days + 1} days. Tests and scrubs can be planned on "
+                     "all of them again."]):
+                return
+            if ctx.dry_run:
+                ctx.message(f"(dry-run) would remove the {H.label(h)}.")
+                return
+            H.remove(self.home, h["id"], now.date())
+            ctx.message(f"Removed the {H.label(h)}.", "good")
+            self.after()
+            return
+        self.add(day, day, "snooze")
+
+    def maintenance_from(self, text):
+        try:
+            first = H.parse_day(text, self.ctx.now().date())
+        except ValueError as e:
+            self.ctx.message(f"Not set: {e}.", "bad")
+            return
+        self.ask("Maintenance through (YYYY-MM-DD or +days, then a note)", first.isoformat(),
+                 lambda text: self.maintenance_through(first, text))
+
+    def maintenance_through(self, first, text):
+        parts = text.strip().split(None, 1)
+        if not parts:
+            self.ctx.message("Not set: give the last day (YYYY-MM-DD or +days).", "bad")
+            return
+        try:
+            last = H.parse_day(parts[0], first, self.ctx.now().date())
+        except ValueError as e:
+            self.ctx.message(f"Not set: {e}.", "bad")
+            return
+        self.add(first, last, "maintenance", parts[1] if len(parts) > 1 else "")
+
+    def add(self, first, last, kind, note=""):
+        ctx = self.ctx
+        try:
+            h = H.add(self.home, first, last, kind, ctx.now(), note, dry=ctx.dry_run)
+        except ValueError as e:
+            ctx.message(f"Not {'snoozed' if kind == 'snooze' else 'set'}: {e}.", "bad")
+            return
+        what = H.label(h)
+        if ctx.dry_run:
+            ctx.message(f"(dry-run) would set the {what}.")
+            return
+        ctx.message(f"Set the {what}: routine tests and scheduled scrubs wait.", "good")
+        self.after()
 
 
 def chips(entries):
@@ -180,21 +315,33 @@ class CalendarScreen:
         self.sources = sources
         self.data = None
         self.sel = None
+        self.home = getattr(ctx.app, "home", None)
+        self.snooze = DaySnooze(ctx, self.home, self.refresh) if self.home else None
 
     def keys(self):
-        return [("Enter", "open"), ("t", "today"), ("r", "recalculate"),
-                ("←→↑↓", "day"), ("PgUp/Dn", "month")]
+        if self.snooze and self.snooze.busy:
+            return self.snooze.keys(self.sel)
+        return ([("Enter", "open")] + (self.snooze.keys(self.sel) if self.snooze else [])
+                + [("t", "today"), ("r", "recalculate"), ("←→↑↓", "day"), ("PgUp/Dn", "month")])
 
     def show(self):
-        self.data = self.ctx.run_slow(lambda: gather(self.sources, self.ctx.now()), "Reading the calendar")
+        self.data = self.ctx.run_slow(lambda: gather(self.sources, self.ctx.now(), self.home),
+                                      "Reading the calendar")
         if self.sel is None:
             self.sel = self.data["today"]
+
+    def refresh(self):
+        """Plan again from live reads, after a hold changed."""
+        self.ctx.app.forget_cache()
+        self.show()
 
     # ------------------------------------------------------------ keys
 
     def key(self, k):
         if self.sel is None:
             return False
+        if self.snooze and (self.snooze.busy or k in ("z", "m")) and not self.data["error"]:
+            return self.snooze.key(k, self.sel)
         step = {"left": -1, "right": 1, "up": -7, "down": 7}
         if k in step:
             self.sel += step[k] * DAY
@@ -206,7 +353,7 @@ class CalendarScreen:
             self.ctx.app.forget_cache()      # recalculate from live reads, not the shared cache
             self.show()
         elif k == "enter" and not self.data["error"]:
-            self.ctx.push(DayScreen(self.ctx, self.data, self.sel))
+            self.ctx.push(DayScreen(self.ctx, self.data, self.sel, self))
         else:
             return False
         return True
@@ -240,6 +387,8 @@ class CalendarScreen:
         top = 1 + len(weeks) * WEEK_ROWS + 1
         if c.height - top >= 2:
             self.panel(c.sub(top, 0, c.height - top, c.width))
+        if self.snooze:
+            self.snooze.render(c)
 
     def grid(self, c, top, weeks, cw, month):
         sym = c.symbols
@@ -322,16 +471,26 @@ class CalendarScreen:
 class DayScreen:
     """One day's details, pushed by Enter on the calendar. Long rows wrap."""
 
-    def __init__(self, ctx, data, day):
+    def __init__(self, ctx, data, day, month=None):
+        """month: the CalendarScreen that opened it, for z and m (re-planned there)."""
         self.ctx = ctx
+        self.day = day
         self.title = f"{day:%a %d %b %Y}"
         self.rows = detail_rows(data, day)
         self.top = 0
         self.page = 10
         self.total = len(self.rows)
+        self.month = month
+        self.snooze = DaySnooze(ctx, month.home, self.refresh) if month and month.snooze else None
+
+    def refresh(self):
+        self.month.refresh()
+        self.rows = detail_rows(self.month.data, self.day)
 
     def keys(self):
-        return [("↑↓", "scroll")]
+        if self.snooze and self.snooze.busy:
+            return self.snooze.keys(self.day)
+        return (self.snooze.keys(self.day) if self.snooze else []) + [("↑↓", "scroll")]
 
     def lines(self, width):
         """Each row wrapped: [(row for the first line or None, indent, text)]."""
@@ -368,8 +527,12 @@ class DayScreen:
             c.text(c.height - 1, c.width - 1, c.symbols["down"], "dim")
         if self.top:
             c.text(0, c.width - 1, c.symbols["up"], "dim")
+        if self.snooze:
+            self.snooze.render(c)
 
     def key(self, k):
+        if self.snooze and (self.snooze.busy or k in ("z", "m")):
+            return self.snooze.key(k, self.day)
         step = {"up": -1, "down": 1, "pgup": -self.page, "pgdn": self.page}
         if k in step:
             self.top += step[k]
@@ -400,4 +563,5 @@ def preview(ctx, plugin):
     Settings screen's `p`."""
     screen = CalendarScreen(ctx, [(ctx.tool.name, lambda: plugin.calendar(ctx))])
     screen.title = "Calendar preview (unsaved settings)"
+    screen.snooze = None          # the preview only shows; holds are set on the Calendar tab
     return screen

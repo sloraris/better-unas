@@ -173,7 +173,8 @@ def calendar(ctx):
     if cfg["SCRUB_SCHEDULE"]:
         nights = sr.detect.scheduled_nights(t, t + dt.timedelta(days=120), cfg["SCRUB_FREQUENCY"],
                                             cfg["SCRUB_START_DAY"], cfg["SCRUB_WINDOW"],
-                                            sr.parse_time(s.get("last_done")), sr.nights_needed(cfg, s))
+                                            sr.parse_time(s.get("last_done")), sr.nights_needed(cfg, s),
+                                            skip=sr.held_skip(t))
         for a, b in nights:
             if job and a.date() == t.date():
                 continue

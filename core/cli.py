@@ -10,6 +10,9 @@ never draws a screen, so it works in scripts, cron and over plain ssh:
                                          update the suite and installed tools
     better-unas install <tool>... [--yes]
     better-unas uninstall <tool> [--purge] [--yes]
+    better-unas snooze <day>             routine tests and scheduled scrubs keep clear
+    better-unas maintenance <first> <last> [note...]
+    better-unas unsnooze <day>
     better-unas <tool> <command...>      a tool's own command (tool.conf CLI)
     better-unas --help | --version
 
@@ -18,6 +21,7 @@ screen uses. The home is the folder holding core/ (BETTER_UNAS_HOME
 overrides it, for testing). See USAGE for the exit codes.
 """
 
+import datetime as dt
 import os
 import re
 import subprocess
@@ -26,6 +30,7 @@ import sys
 from . import install as I
 from . import plugins as P
 from . import updates as U
+from .lib import holds as H
 
 PROG = "better-unas"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,6 +69,14 @@ Commands:
                             and updates won't turn it back on
       --purge               also delete its folder, config and state
       --yes, -y             don't ask first
+  snooze <day>              snooze a day: routine tests and scheduled scrubs
+                            keep clear of it; urgent and manual jobs still
+                            run. <day> is YYYY-MM-DD, today, tomorrow or +N
+  maintenance <first> <last> [note...]
+                            the same for a run of days; <last> can be +N
+                            days after <first>
+  unsnooze <day>            remove the snooze or maintenance window that
+                            covers <day> (all of its days)
   <tool> <command...>       run a tool's own command, e.g.
                               {PROG} smart-scheduler status
                               {PROG} smart-scheduler run --dry-run
@@ -113,8 +126,9 @@ class CLI:
     """One invocation. Tests pass a temp home, a fake Updater, string streams
     and `ask` instead of a terminal."""
 
-    def __init__(self, home, out, err, updater=None, ask=None, root_check=True):
+    def __init__(self, home, out, err, updater=None, ask=None, root_check=True, clock=None):
         self.home = os.path.abspath(home)
+        self.clock = clock or (lambda: dt.datetime.now().astimezone())
         self.out, self.err = out, err
         self.up = updater or U.Updater(self.home)
         self.ask = ask if ask is not None else _tty_ask
@@ -210,6 +224,8 @@ class CLI:
     def cmd_status(self):
         self.say(f"{self.c.bold(PROG)} {self.version_text('unknown version')}")
         self.say(f"  {self.update_line()}")
+        for h in H.load(self.home):
+            self.say(f"  {self.c.yellow(H.label(h))}: routine tests and scheduled scrubs wait")
         tools = I.installed_tools(self.home)
         if not tools:
             self.say("")
@@ -402,6 +418,43 @@ class CLI:
                  f"; config kept. {PROG} install {name} turns it back on."))
         return OK
 
+    def cmd_hold(self, command, args):
+        """snooze <day>, maintenance <first> <last> [note...], unsnooze <day>."""
+        flags, pos = _split(args)
+        if "-h" in flags or "--help" in flags:
+            self.say(USAGE.rstrip("\n"))
+            return OK
+        if flags:
+            raise UsageError(f"unknown option {flags[0]} for {command} (try --help)")
+        want = 2 if command == "maintenance" else 1
+        if len(pos) < want:
+            raise UsageError(f"usage: {PROG} " + ("maintenance <first> <last> [note...]" if want == 2
+                                                  else f"{command} <day>") + " (try --help)")
+        if command != "maintenance" and len(pos) > 1:
+            raise UsageError(f"unexpected argument {pos[1]} (try --help)")
+        now = self.clock()
+        try:
+            first = H.parse_day(pos[0], now.date())
+            last = H.parse_day(pos[1], first, now.date()) if command == "maintenance" else first
+        except ValueError as e:
+            raise UsageError(str(e))
+        self.need_root()
+        if command == "unsnooze":
+            held = H.covering(H.load(self.home), first)
+            if not held:
+                raise Problem(f"{first:%a %d %b %Y} isn't snoozed")
+            H.remove(self.home, held[0]["id"], now.date())
+            self.say(f"Removed the {H.label(held[0])}.")
+            return OK
+        try:
+            h = H.add(self.home, first, last, "snooze" if command == "snooze" else "maintenance", now,
+                      " ".join(pos[2:]))
+        except ValueError as e:
+            raise UsageError(str(e))
+        self.say(f"Set the {H.label(h)}: routine tests and scheduled scrubs wait; urgent and manual jobs "
+                 "still run.")
+        return OK
+
     def cmd_tool(self, name, args):
         cli = self.tool_cli(name)
         if not cli:
@@ -418,6 +471,8 @@ class CLI:
             return OK
         if first == "--version":
             return self.cmd_version()
+        if first in ("snooze", "unsnooze", "maintenance"):
+            return self.cmd_hold(first, rest)
         commands = {"status", "list", "update", "install", "uninstall"}
         if first in commands:
             ref = None

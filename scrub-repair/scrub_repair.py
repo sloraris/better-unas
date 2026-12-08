@@ -53,7 +53,7 @@ sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
 import detect  # noqa: E402  (lives next to this file)
 import restore  # noqa: E402
-from core.lib import busy, drive, util  # noqa: E402
+from core.lib import busy, drive, holds, util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
 NAME = "scrub-repair"
@@ -523,13 +523,20 @@ def nights_needed(cfg, s):
     return max(1, min(14, math.ceil(timed[-1] / hours))) if timed else max(1, math.ceil(GUESS.total_seconds() / hours))
 
 
+def held_skip(t):
+    """skip(start, end) for detect.scheduled_nights: true for a night that
+    touches a snoozed day or maintenance window (core/lib/holds.py)."""
+    held = [busy.Busy(a, b, label, kind, "better-unas", tier) for a, b, label, kind, tier in holds.windows(TOOL.home, t)]
+    return lambda start, end: bool(busy.overlapping(held, start, end))
+
+
 def planned_windows(cfg, s, t):
     if not cfg["SCRUB_SCHEDULE"]:
         return []
     return [(a, b, f"{NAME} scheduled scrub", "planned", "scheduled")
             for a, b in detect.scheduled_nights(t, t + BUSY_AHEAD, cfg["SCRUB_FREQUENCY"], cfg["SCRUB_START_DAY"],
                                                 cfg["SCRUB_WINDOW"], parse_time(s.get("last_done")),
-                                                nights_needed(cfg, s))]
+                                                nights_needed(cfg, s), skip=held_skip(t))]
 
 
 def windows_for(cfg, s, job, t, end, paused=False):
@@ -537,7 +544,7 @@ def windows_for(cfg, s, job, t, end, paused=False):
     out = []
     if job["tier"] == "scheduled":
         nights = detect.scheduled_nights(t, t + BUSY_AHEAD, cfg["SCRUB_FREQUENCY"], cfg["SCRUB_START_DAY"],
-                                         cfg["SCRUB_WINDOW"], None, nights_needed(cfg, s))
+                                         cfg["SCRUB_WINDOW"], None, nights_needed(cfg, s), skip=held_skip(t))
         if not paused:
             out.append((t, end, LABEL, "running", "scheduled"))
             nights = [w for w in nights if w[0] >= end]
@@ -953,7 +960,7 @@ def next_scheduled(cfg, s, t):
     if not cfg["SCRUB_SCHEDULE"]:
         return None
     nights = detect.scheduled_nights(t, t + dt.timedelta(days=400), cfg["SCRUB_FREQUENCY"], cfg["SCRUB_START_DAY"],
-                                     cfg["SCRUB_WINDOW"], parse_time(s.get("last_done")))
+                                     cfg["SCRUB_WINDOW"], parse_time(s.get("last_done")), skip=held_skip(t))
     return nights[0][0] if nights else None
 
 

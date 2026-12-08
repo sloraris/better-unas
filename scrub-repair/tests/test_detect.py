@@ -139,6 +139,18 @@ class Calendar(unittest.TestCase):
                          [("2026-11-24T01:00:00-07:00", "2026-11-24T07:00:00-07:00"),
                           ("2026-11-25T01:00:00-07:00", "2026-11-25T07:00:00-07:00")])
 
+    def test_snoozed_nights_are_skipped_not_counted(self):
+        t = dt.datetime(2026, 11, 23, 14, 0, tzinfo=TZ)
+        w = (dt.time(1), dt.time(7))
+        held = {dt.date(2026, 11, 24), dt.date(2026, 11, 25)}
+        nights = detect.scheduled_nights(t, t + dt.timedelta(days=60), "quarterly", 1, w, None, 2,
+                                         skip=lambda a, b: a.date() in held)
+        self.assertEqual([a.date() for a, _ in nights][:2], [dt.date(2026, 11, 26), dt.date(2026, 11, 27)])
+        nights = detect.scheduled_nights(t, t + dt.timedelta(days=60), "quarterly", 1, w,
+                                         dt.datetime(2026, 10, 2, tzinfo=TZ), 1,
+                                         skip=lambda a, b: a.date() == dt.date(2027, 1, 1))
+        self.assertEqual([a.date() for a, _ in nights], [dt.date(2027, 1, 2)])   # the period's first night moves
+
     def test_windows_across_midnight(self):
         w = (dt.time(22), dt.time(4))
         t = dt.datetime(2026, 11, 24, 2, 0, tzinfo=TZ)

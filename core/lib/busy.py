@@ -9,7 +9,7 @@ windows like its own blocking windows and never starts a job inside one.
                 "windows": [{"start", "end", "label", "kind", "tier"}, ...]}
 
 `kind` is a status kind from docs/tui-style.md §3 ("running", "planned",
-"scrub", "backup"). `label` is said in reasons, so it reads on its own:
+"scrub", "backup", "snoozed"). `label` is said in reasons, so it reads on its own:
 "smart-scheduler test on Drive 3", "UniFi backup Photos to cloud".
 
 `tier` is how much the job matters, lowest first (TIERS):
@@ -31,6 +31,12 @@ service so it notices at once, not at its next timer run.
 A file not rewritten for STALE is ignored: its tool stopped running (turned
 off, broken or uninstalled without --purge), so its plan no longer holds.
 
+`read` also returns the snoozed days and maintenance windows set by hand
+(core/lib/holds.py), as `scheduled`-tier windows of kind "snoozed" from
+"better-unas". They never go stale, and a job at their own tier gives way to
+one too (`must_yield`), so a scheduled scrub already running stops when a
+snoozed day starts.
+
 Standard library only.
 """
 
@@ -40,11 +46,11 @@ import os
 import re
 from collections import namedtuple
 
-from core.lib import util
+from core.lib import holds, util
 
 FILE = "busy.json"
 STALE = dt.timedelta(days=2)
-KINDS = ("running", "planned", "scrub", "backup")
+KINDS = ("running", "planned", "scrub", "backup", "snoozed")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")    # a tool name, safe in a unit name
 TIERS = ("routine", "scheduled", "urgent", "manual", "fixed")
 # How soon a higher job's start counts as "needs the disks now" for must_yield.
@@ -129,6 +135,8 @@ def read(home, now, exclude=None):
         if entry == exclude or not os.path.isfile(path):
             continue
         out += [w for w in read_file(path, now) if w.tool != exclude]
+    out += [Busy(start, end, label, kind, "better-unas", tier)
+            for start, end, label, kind, tier in holds.windows(home, now)]
     out.sort(key=lambda w: (w.start, w.end))
     return out
 
@@ -141,11 +149,13 @@ def overlapping(windows, start, end):
 def must_yield(mine, others, now):
     """[(my window, their window)] for each of my running jobs that another
     tool's higher-tier job needs the disks for now (it has started, or starts
-    within SOON, and overlaps mine). The caller pauses or stops that job."""
+    within SOON, and overlaps mine). A snoozed day wins at its own tier too.
+    The caller pauses or stops that job."""
     out = []
     for w in mine:
         for o in others:
-            if (rank(o.tier) > rank(w.tier) and o.start <= now + SOON
+            wins = rank(o.tier) > rank(w.tier) or (o.kind == holds.BUSY_KIND and rank(o.tier) >= rank(w.tier))
+            if (wins and o.start <= now + SOON
                     and o.start < w.end and o.end > now):
                 out.append((w, o))
                 break
