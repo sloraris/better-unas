@@ -148,7 +148,9 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
     recorded when the last test started (or None). rose: an earlier rise in
     a watched count that no clean test has followed yet ({"at", "ids"}, from
     the tool's state; see rise_state), or None. Returns a dict with running,
-    interval, why, due, reason and last.
+    interval, why, due, reason and last, plus rising (a watched count rose,
+    no clean test since) and risk (UniFi's own verdicts on the drive, as
+    sentences) for the screens.
 
     A watched count that stays where it is says nothing: a drive with 14
     offline-uncorrectable sectors that passes its tests is a working drive.
@@ -207,7 +209,8 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
         cause = interval_name(source)
     return {"running": any(is_running(h) for h in history), "interval": interval, "why": why,
             "source": source, "cause": cause, "rose": sorted(increased, key=str), "after_clean": after_clean,
-            "due": due, "reason": reason, "last": last_good.get("finishedAt") if last_good else None}
+            "due": due, "reason": reason, "last": last_good.get("finishedAt") if last_good else None,
+            "rising": bool(rising), "risk": warn}
 
 
 def tier_of(d):

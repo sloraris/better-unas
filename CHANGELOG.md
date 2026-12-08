@@ -15,6 +15,14 @@
 - They're kept in `holds.json` in the suite folder and reach every tool
   through the busy registry, as `scheduled`-tier windows of kind `snoozed`.
 
+### smart-scheduler
+
+- The Drives list shows up to three state markers at the far left of each
+  drive, worst first: `✗` the last test failed or the history can't be read,
+  `▲` UniFi flags the drive (a risk reason or a non-optimal state), `!` a
+  watched SMART count rose with no clean test since, `◇` no extended test
+  has passed yet (it needs a baseline), `z` snoozed, `–` excluded.
+
 ### scrub-repair
 
 - Scheduled scrub nights skip snoozed days and maintenance windows, moving

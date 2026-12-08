@@ -189,7 +189,9 @@ class ListView:
 
 class Table:
     """Columns and rows. columns: (title, width) or (title, width, align);
-    width None shares what's left. Cells are strings or (string, tone)."""
+    width None shares what's left. Cells are strings, (string, tone),
+    ("status", kind, text[, aside]) or ("marks", [kind, ...]): status glyphs
+    side by side, each in its kind's tone."""
 
     def __init__(self, columns, rows=(), selectable=True, empty="Nothing to show."):
         self.columns = [c if len(c) == 3 else (c[0], c[1], "left") for c in columns]
@@ -259,6 +261,8 @@ class Table:
             for (title, _, align), w, c in zip(self.columns, widths, self.rows[i] + [""] * len(widths)):
                 if isinstance(c, tuple) and len(c) >= 3 and c[0] == "status":
                     self.status_cell(body, y, x, w, align, c, sel)
+                elif isinstance(c, tuple) and len(c) == 2 and c[0] == "marks":
+                    self.marks_cell(body, y, x, w, c[1], sel)
                 else:
                     text, tone = cell(c)
                     body.text(y, x, pad(text, w, align, more), "selected" if sel else tone)
@@ -266,13 +270,23 @@ class Table:
         _indicators(body, self.scroll.top, body.height, len(self.rows))
 
     @staticmethod
+    def marks_cell(canvas, y, x, w, kinds, sel):
+        """Status glyphs one space apart, as many as fit in w, each in its tone."""
+        for kind in kinds:
+            if w < 1:
+                return
+            canvas.text(y, x, canvas.symbols[kind], "selected" if sel else STATUS[kind], bold=kind in ("failed", "risk"))
+            x, w = x + 2, w - 2
+
+    @staticmethod
     def status_cell(canvas, y, x, w, align, c, sel):
         """("status", kind, text[, aside]): the status glyph and text in the
         kind's tone (canvas.status), then the aside dim. kind None: no glyph,
-        the text plain (so a column of statuses can have quiet rows)."""
+        the text plain (so a column of statuses can have quiet rows). Empty
+        text: the glyph alone, so it fits a one-character column."""
         kind, text = c[1], str(c[2])
         aside = str(c[3]) if len(c) > 3 and c[3] else ""
-        glyph = canvas.symbols[kind] + " " if kind else ""
+        glyph = canvas.symbols[kind] + (" " if text or aside else "") if kind else ""
         full = glyph + text + ("  " + aside if aside else "")
         s = pad(full, w, align, canvas.symbols["more"])
         if sel:
