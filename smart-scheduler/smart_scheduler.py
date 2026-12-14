@@ -429,6 +429,26 @@ def read_drives(disks, devices, attr_ids, excluded, user_id):
     return parallel(one, disks)
 
 
+def test_alert(h, info, cfg):
+    """(message, level) for a finished extended test that isn't good. How it
+    ended comes first: the Alerts tab shows about 28 characters in its list."""
+    how = planner.outcome(h)
+    says, level = {
+        "too short": ("It ended too soon to have read the whole drive, so its pass doesn't count.", "warning"),
+        "stopped": ("It was stopped before it finished, so it says nothing about the drive's health.", "warning"),
+    }.get(how, ("The drive ended it with an error.", "error"))
+    lines = [f"Drive {info['slot']}: test {how if how in ('too short', 'stopped') else 'failed'}",
+             f"{says} Retry in {cfg['RETRY_FAILED_DAYS']} days.", "",
+             f"Drive: {info['model']}, {info['serial']}"]
+    end = parse_time(h.get("finishedAt"))
+    if end:
+        lines.append(f"Ended: {end.astimezone(now().tzinfo):%a %d %b %H:%M}")
+    ended = f"{h.get('status')}/{h.get('result')}"
+    if level == "error" and ended != "failed/failed":
+        lines.append(f"Result: {ended}")
+    return "\n".join(lines), level
+
+
 def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
     """Gather per-drive facts and work out when each one is due. Each drive
     record carries its UniFi Drive test history ("history") for the callers
@@ -487,24 +507,20 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
         for h in finished if report else ():
             key = f"{serial}:{h.get('id')}"
             if key in state.setdefault("reported_tests", []):
+                old = alerts.active.get(f"test:{key}")
+                if old and not is_good(h):       # one raised before alerts said what happened first
+                    old["msg"], old["level"] = test_alert(h, info, cfg)
+                    old["kind"] = "tests"
                 continue
             state["reported_tests"].append(key)
             del state["reported_tests"][:-500]
             if h.get("outside") and t - parse_time(h["finishedAt"]) > OUTSIDE_NEWS:
                 continue                     # old news from the drive's log
-            if h.get("short"):
-                alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
-                                             "ended too soon to have read the whole drive, so its pass doesn't "
-                                             f"count. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning", "tests")
-            elif planner.outcome(h) == "stopped":
-                alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
-                                             "was stopped before it finished. This says nothing about the drive's "
-                                             f"health. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning", "tests")
-            elif not is_good(h):
-                alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
-                                             f"ended {h.get('status')}/{h.get('result')} at {h.get('finishedAt')}.", kind="tests")
+            if is_good(h):
+                alerts.info(f"Drive {slot}: test passed\nThe extended SMART test found no errors.\n\n"
+                            f"Drive: {info['model']}, {serial}")
             else:
-                alerts.info(f"Extended SMART test on Drive {slot} ({serial}) passed.")
+                alerts.raise_(f"test:{key}", *test_alert(h, info, cfg), "tests")
 
         if report and finished and is_good(finished[0]):
             for key in [k for k in alerts.active if k.startswith(f"test:{serial}:")]:
@@ -887,10 +903,11 @@ def cmd_status(cfg, args):
         nxt = parse_time(sc.get("nextRun"))
         if nxt:
             print(f"Next scrub (pool {p.get('number', '?')}): {nxt:%a %d %b %H:%M}, status {sc.get('status')}.")
-    if state.get("alerts"):
+    active = lib_alerts.open_alerts(state)
+    if active:
         print("\nActive alerts:")
-        for a in state["alerts"].values():
-            print(f"  [{a['level']}] {a['msg']}")
+        for a in active.values():
+            print(f"  [{a['level']}] {lib_alerts.one_line(a['msg'])}")
     return 0
 
 

@@ -10,6 +10,10 @@ Every alert has a kind, and only the kinds ticked in SEND_ALERTS
 (core/settings.json) are sent. The rest are kept here and logged the same,
 so the TUI still shows them.
 
+An alert cleared by hand (the Alerts tab, clear_by_hand) keeps its entry,
+with "cleared" set to when. It isn't shown as active or sent again unless its
+message or level changes, and goes for good once the problem does.
+
 Standard library only.
 """
 
@@ -22,6 +26,50 @@ from core.lib import notify, util
 RESOLVED_KEEP = 20
 OUTBOX_KEEP = 50
 KINDS = ("prefail", "risk", "watch", "tests", "data", "tools", "news")      # SEND_ALERTS's options
+
+LEVELS = {"error": "error", "warning": "warn", "warn": "warn"}      # to the plugin contract's
+
+
+def one_line(msg):
+    """A message of several lines on one, for a list."""
+    lines = [ln.strip() for ln in msg.split("\n") if ln.strip()]
+    if len(lines) < 2:
+        return msg.strip()
+    return " ".join(ln if ln.endswith(".") else ln + "." for ln in lines).rstrip(".")
+
+
+def open_alerts(state):
+    """{key: alert} without the ones cleared by hand."""
+    return {k: a for k, a in (state.get("alerts") or {}).items() if not a.get("cleared")}
+
+
+def clear_by_hand(state, keys, t):
+    """Mark these open alerts as cleared at t. Returns how many were."""
+    hits = [a for k, a in open_alerts(state).items() if k in keys]
+    for a in hits:
+        a["cleared"] = t.isoformat()
+    return len(hits)
+
+
+def listing(state):
+    """A tool's alerts(ctx) for the TUI (docs/plugin-contract.md, section 4)."""
+    active, out = state.get("alerts") or {}, []
+    for key, a in sorted(active.items()):
+        since = a.get("since") or a.get("sent")
+        if not since:
+            continue
+        item = {"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
+                "active": not a.get("cleared"), "since": since,
+                "last": a.get("sent") if a.get("told", True) else None}
+        if a.get("cleared"):
+            item.update(resolved=a["cleared"], cleared=True)
+        out.append(item)
+    for r in state.get("resolved") or []:
+        if r.get("key") not in active and r.get("since"):
+            out.append({"id": r["key"], "level": LEVELS.get(r.get("level"), "info"), "message": r.get("msg", ""),
+                        "active": False, "since": r["since"], "last": r.get("sent"), "resolved": r.get("resolved"),
+                        "cleared": bool(r.get("cleared"))})
+    return out
 
 
 class Alerts:
@@ -49,6 +97,10 @@ class Alerts:
         told = bool(a and a.get("told", True))        # v0.3.0 sent them all
         if a:
             a["kind"] = kind
+            if a.get("cleared"):
+                if a["msg"] == msg and a["level"] == level:
+                    return
+                a = None                              # something changed: a new alert
         if (a and a["msg"] == msg and a["level"] == level and t - util.parse_time(a["sent"]) < repeat
                 and (told or not self.wanted(kind))):
             return
@@ -65,11 +117,12 @@ class Alerts:
             recent.append({"key": key, "msg": a["msg"], "level": a["level"],
                            "since": a.get("since", a["sent"]),
                            "sent": a["sent"] if a.get("told", True) else None,
-                           "resolved": self._now().isoformat()})
+                           "resolved": a.get("cleared") or self._now().isoformat(),
+                           "cleared": bool(a.get("cleared"))})
             del recent[:-RESOLVED_KEEP]
             text = msg or f"Resolved: {a['msg']}"
             self._log(f"[resolved] {text}")
-            if a.get("told", True):
+            if a.get("told", True) and not a.get("cleared"):
                 self._queue("resolved", text, a.get("kind", "tools"))
 
     def info(self, msg, kind="news"):
@@ -78,8 +131,10 @@ class Alerts:
 
     def has_errors(self):
         """Is an error open that the heartbeat should report? A tool that can't
-        do its job always counts, the rest only when their kind is sent."""
-        return any(a["level"] == "error" and (a.get("kind", "tools") == "tools" or self.wanted(a["kind"]))
+        do its job always counts, the rest only when their kind is sent and
+        they weren't cleared by hand."""
+        return any(a["level"] == "error" and (a.get("kind") == "tools" if a.get("cleared") else
+                                              a.get("kind", "tools") == "tools" or self.wanted(a["kind"]))
                    for a in self.active.values())
 
     def _queue(self, level, msg, kind):

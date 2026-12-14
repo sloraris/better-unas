@@ -361,6 +361,16 @@ class Card(unittest.TestCase):
                          ("Drive 3: Watch. No replacement needed at this point. Found: 3", "warning", "Drives:SER3"))
         self.assertEqual(s["items"][2]["value"], "Parity check on md3 found 8 mismatched sectors")
 
+    def test_a_cleared_alert_leaves_the_count_and_stays_on_its_line(self):
+        t = self.LAST["at"]
+        self.write({"last": self.LAST, "alerts": {
+            "drive:SER3": {"msg": "Drive 3: Watch\nNo hurry.", "level": "warning", "sent": t, "since": t}}})
+        ctx = mock.Mock(wraps=FakeCtx(), now=lambda: hm.parse_time(t))
+        self.assertEqual(self.plugin.clear_alerts(ctx, ["drive:SER3"]), 1)
+        s = self.plugin.summary(FakeCtx())
+        self.assertEqual((s["state"], s["headline"]), ("ok", "Watching 7 drives"))
+        self.assertEqual((s["items"][0]["value"], s["items"][0]["tone"]), ("Drive 3: Watch. No hurry", "dim"))
+
     def test_alerts_list_active_and_resolved(self):
         t = self.LAST["at"]
         self.write({"alerts": {"btrfs:d:corruption_errs": {"msg": "m", "level": "error", "sent": t, "since": t}},

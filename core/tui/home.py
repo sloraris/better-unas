@@ -197,13 +197,13 @@ class HomeScreen:
         return lines
 
     def alert_row(self, name, a):
-        from .alerts import short
+        from .alerts import one_line, short
         since = short(a.get("since"))
 
         def draw(c, y, chosen):
             x = c.status(y, 4, LEVEL_KIND[a["level"]], "") + 1
             room = c.width - x - len(since) - 3
-            c.text(y, x, W.fit(f"{name}: {a['message']}", max(0, room)), "selected" if chosen else "normal")
+            c.text(y, x, W.fit(f"{name}: {one_line(a['message'])}", max(0, room)), "selected" if chosen else "normal")
             c.text(y, c.width - len(since) - 1, since, "selected" if chosen else "dim")
         return draw
 

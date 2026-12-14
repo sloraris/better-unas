@@ -12,7 +12,6 @@ import sys
 
 CONTRACT = 1
 HERE = os.path.dirname(os.path.abspath(__file__))
-LEVELS = {"error": "error", "warning": "warn", "warn": "warn"}
 
 
 def _load(name, filename):
@@ -22,7 +21,9 @@ def _load(name, filename):
     return mod
 
 
-sr = _load("better_unas_scrub_repair", "scrub_repair.py")
+sr = _load("better_unas_scrub_repair", "scrub_repair.py")          # puts the core library on the path
+
+from core.lib import alerts as A  # noqa: E402
 
 
 def _load_screen():
@@ -52,7 +53,7 @@ def status(ctx):
     last = sr.parse_time(state.get("last_tick"))
     if last:
         detail.append(f"Last check {last:%a %d %b %H:%M}")
-    level = _level(list((state.get("alerts") or {}).values()))
+    level = _level(list(A.open_alerts(state).values()))
     return {"enabled": True, "state": "warn" if level == "ok" and problems else level,
             "problems": problems, "detail": detail}
 
@@ -109,25 +110,21 @@ def summary(ctx):
             i.pop("status", None)
     n = len(files)
     headline = f"{n} damaged file{'s' if n != 1 else ''}" if n else "No damaged files found"
-    return {"state": _level(list((state.get("alerts") or {}).values())), "headline": headline, "items": items[:6]}
+    return {"state": _level(list(A.open_alerts(state).values())), "headline": headline, "items": items[:6]}
 
 
 def alerts(ctx):
-    """state["alerts"] and state["resolved"] mapped onto the contract."""
+    """The open, cleared and recent alerts, from state.json."""
+    return A.listing(sr.load_state())
+
+
+def clear_alerts(ctx, ids):
+    """The Alerts tab's `c`. The core holds the run lock."""
     state = sr.load_state()
-    active = state.get("alerts") or {}
-    out = []
-    for key, a in sorted(active.items()):
-        since = a.get("since") or a.get("sent")
-        if since:
-            out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
-                        "active": True, "since": since, "last": a.get("sent") if a.get("told", True) else None})
-    for r in state.get("resolved") or []:
-        if r.get("key") in active or not r.get("since"):
-            continue
-        out.append({"id": r["key"], "level": LEVELS.get(r.get("level"), "info"), "message": r.get("msg", ""),
-                    "active": False, "since": r["since"], "last": r.get("sent"), "resolved": r.get("resolved")})
-    return out
+    n = A.clear_by_hand(state, ids, ctx.now())
+    if n:
+        sr.TOOL.save_state(state, False)
+    return n
 
 
 def validate(values):

@@ -53,6 +53,7 @@ sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
 import detect  # noqa: E402  (lives next to this file)
 import restore  # noqa: E402
+from core.lib import alerts as lib_alerts  # noqa: E402
 from core.lib import busy, drive, holds, util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
@@ -981,7 +982,7 @@ def cmd_status(cfg, args):
     print(f"\nDamaged files: {len(files) or 'none'}")
     for path, rec in sorted(files.items()):
         print(f"  {path}\n      {describe(rec)}")
-    active = state.get("alerts") or {}
+    active = lib_alerts.open_alerts(state)
     others = {k: a for k, a in active.items() if not k.startswith("file:")}
     print(f"\nOther open alerts: {len(others) or 'none'}")
     for key, a in sorted(others.items()):

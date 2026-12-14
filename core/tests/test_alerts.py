@@ -118,6 +118,11 @@ class AlertListTests(AlertsFixture, unittest.TestCase):
         self.assertIn("21 Nov 03:10", rows[2])
         self.assertIn("16 Nov 01:00", rows[3])
 
+    def test_no_clear_key_without_the_hook(self):
+        app = self.make_app()
+        self.assertNotIn("clear", app.press(self.alerts_tab(app)))
+        self.assertNotIn("Cleared", app.press("c", "C"))
+
     def test_details_show_resolve_time(self):
         app = self.make_app()
         app.press(self.alerts_tab(app))
@@ -135,6 +140,85 @@ class AlertListTests(AlertsFixture, unittest.TestCase):
         app.press(self.alerts_tab(app))
         text = app.press("enter")
         self.assertIn("since/last/resolved as ISO 8601", text)
+
+
+class ClearTests(AlertsFixture, unittest.TestCase):
+    """`c` and `C` on the Alerts tab, through a tool's clear_alerts hook."""
+
+    HOOK = """
+import json, os
+from core.lib import alerts as A
+STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
+
+def load():
+    with open(STATE) as f:
+        return json.load(f)
+
+def alerts(ctx):
+    return A.listing(load())
+
+def clear_alerts(ctx, ids):
+    state = load()
+    n = A.clear_by_hand(state, ids, ctx.now())
+    with open(STATE, "w") as f:
+        json.dump(state, f)
+    return n
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.tool = write_notify_tool(self.home, plugin=PLUGIN + self.HOOK)
+        self.state = os.path.join(self.tool, "state.json")
+        at = "2026-11-20T01:04:00-07:00"
+        with open(self.state, "w") as f:
+            json.dump({"alerts": {
+                "test:A": {"msg": "Drive 2: test failed\nRetry in 7 days.", "level": "error", "since": at, "sent": at},
+                "test:B": {"msg": "Drive 7: test stopped\nRetry in 7 days.", "level": "warning",
+                           "since": "2026-11-21T01:04:00-07:00", "sent": at}}}, f)
+
+    def cleared(self):
+        with open(self.state) as f:
+            return sorted(k for k, a in json.load(f)["alerts"].items() if a.get("cleared"))
+
+    def test_the_list_says_how_each_test_ended(self):
+        app = self.make_app()
+        text = app.press(self.alerts_tab(app))
+        self.assertIn("Drive 2: test failed", text)
+        self.assertIn("Drive 7: test stopped", text)
+
+    def test_c_clears_the_selected_one(self):
+        app = self.make_app()
+        self.assertIn("c clear", app.press(self.alerts_tab(app)))
+        text = app.press("c")
+        self.assertIn("Cleared 1 alert.", text)
+        self.assertEqual(self.cleared(), ["test:B"])
+        self.assertIn("Cleared:   ", app.press("down", "enter"))
+        self.assertNotIn("c clear", app.press())
+        app.press("esc", "c")                                # already cleared: nothing happens
+        self.assertEqual(self.cleared(), ["test:B"])
+        self.assertIn("1 active alert", app.press("1"))
+
+    def test_c_on_the_detail_page(self):
+        app = self.make_app()
+        app.press(self.alerts_tab(app))
+        self.assertIn("c clear", app.press("enter"))
+        self.assertIn("Cleared 1 alert.", app.press("c"))
+        self.assertEqual(self.cleared(), ["test:B"])
+
+    def test_clear_all_asks_first(self):
+        app = self.make_app()
+        app.press(self.alerts_tab(app))
+        app.press("C", "n")
+        self.assertEqual(self.cleared(), [])
+        self.assertIn("Cleared 2 alerts.", app.press("C", "y"))
+        self.assertEqual(self.cleared(), ["test:A", "test:B"])
+        self.assertIn("No active alerts.", app.press("1"))
+
+    def test_dry_run_clears_nothing(self):
+        app = self.make_app(dry_run=True)
+        app.press(self.alerts_tab(app))
+        self.assertIn("would clear 1 alert", app.press("c"))
+        self.assertEqual(self.cleared(), [])
 
 
 class AlertsHeaderTests(AlertsFixture, unittest.TestCase):

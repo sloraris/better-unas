@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### better-unas
+
+- **Clear an alert** in the Alerts tab: `c` clears the selected one, also from
+  its detail page, and `C` clears all of them after asking. A cleared alert
+  leaves Home and moves to the past ones. It comes back only if something
+  changes, such as a count going up. Clearing never hides a problem with
+  better-unas itself from the heartbeat.
+
+### smart-scheduler
+
+- Alerts about SMART tests start with the drive and how the test ended, so the
+  list tells them apart: "Drive 4: test failed", "test stopped" or "test too
+  short". Open ones get the new wording at the next run.
+- A test that UniFi lists as interrupted counts as stopped, not failed.
+- The Alerts tab lists smart-scheduler's recently resolved alerts too.
+
 ## v0.4.0 (2026-12-14)
 
 Fewer features and fewer messages.

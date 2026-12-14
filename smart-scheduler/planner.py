@@ -194,7 +194,7 @@ def counts(test):
     return not (test.get("outside") and outcome(test) in ("stopped", "too short"))
 
 
-STOPPED = {"stopped", "cancelled", "canceled", "aborted"}
+STOPPED = {"stopped", "cancelled", "canceled", "aborted", "interrupted"}
 
 
 def outcome(test):

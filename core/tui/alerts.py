@@ -2,8 +2,9 @@
 
 AlertsScreen merges each tool's alerts(ctx) (docs/plugin-contract.md,
 section 4): active first, newest first, with when each started and, for the
-recent ones, when it resolved. The header says where alerts are sent (the
-webhook in Settings › Notifications, core/notify.py).
+recent ones, when it resolved. `c` clears the selected alert and `C` all
+active ones, through each tool's clear_alerts(ctx, ids). The header says
+where alerts are sent (the webhook in Settings › Notifications, core/notify.py).
 """
 
 import datetime as dt
@@ -11,6 +12,7 @@ import datetime as dt
 from .. import notify as N
 from .. import plugins as P
 from .. import updates as U
+from ..lib.alerts import one_line
 from . import widgets as W
 from .screens import DetailScreen
 
@@ -46,7 +48,30 @@ class AlertsScreen:
                               ("Message", None)], empty="No alerts.")
 
     def keys(self):
-        return [("Enter", "open"), ("r", "refresh")] + self.table.keys()
+        can = [na for na in self.alerts if self.clearable(*na)]
+        here = self.alerts and self.clearable(*self.alerts[self.table.index])
+        return ([("Enter", "open")] + ([("c", "clear")] if here else [])
+                + ([("C", "clear all")] if len(can) > 1 else []) + [("r", "refresh")] + self.table.keys())
+
+    def clearable(self, name, a):
+        """An active alert of a tool that has the hook."""
+        return a["active"] and callable(getattr(self.ctx.app.plugins.get(name), "clear_alerts", None))
+
+    def clear(self, picked):
+        """Clear these (tool, alert) pairs, each tool's under its run lock."""
+        app, n = self.ctx.app, 0
+        if self.ctx.dry_run:
+            self.ctx.message(f"(dry-run) would clear {len(picked)} alert{'s' if len(picked) != 1 else ''}.")
+            return
+        for name in sorted({name for name, _ in picked}):
+            tctx = app.contexts[name]
+            with tctx.lock():
+                n += app.plugins[name].clear_alerts(tctx, [a["id"] for tool, a in picked if tool == name])
+        self.show()
+        if n:
+            self.ctx.message(f"Cleared {n} alert{'s' if n != 1 else ''}.", "good")
+        else:
+            self.ctx.message("Nothing to clear: it had already gone.")
 
     def sent_to(self):
         """Where alerts go: the webhook's host, from better-unas.conf."""
@@ -85,10 +110,11 @@ class AlertsScreen:
             tone = self.LEVEL_TONE[a["level"]]
             if a["active"]:
                 rows.append([(a["level"], tone), name, short(a["since"]), ("active", tone),
-                             a["message"]])
+                             one_line(a["message"])])
             else:
                 rows.append([(a["level"], "dim"), (name, "dim"), (short(a["since"]), "dim"),
-                             (short(a.get("resolved")) or "resolved", "good"), (a["message"], "dim")])
+                             (short(a.get("resolved")) or "resolved", "good"),
+                             (one_line(a["message"]), "dim")])
         self.table.set_rows(rows)
 
     def render(self, canvas):
@@ -108,8 +134,8 @@ class AlertsScreen:
         if k == "enter" and self.alerts:
             name, a = self.alerts[self.table.index]
             tone = self.LEVEL_TONE[a["level"]] if a["active"] else "dim"
-            lines = [(a["message"], tone), "",
-                     f"Tool:      {name}", f"Level:     {a['level']}",
+            lines = [(ln, tone) for ln in a["message"].split("\n")] + [
+                     "", f"Tool:      {name}", f"Level:     {a['level']}",
                      f"Since:     {long(a['since'])}"]
             if a.get("last"):
                 lines.append(f"Last sent: {long(a['last'])}")
@@ -117,11 +143,40 @@ class AlertsScreen:
                 lines.append("Last sent: never (not picked under Send alerts for)")
             if a["active"]:
                 lines.append(("Resolved:  no, still active", tone))
+            elif a.get("cleared"):
+                lines.append((f"Cleared:   {long(a.get('resolved'))}, by hand", "good"))
             else:
                 lines.append((f"Resolved:  {long(a.get('resolved')) or 'yes'}", "good"))
-            self.ctx.push(DetailScreen(f"Alert {a['id']}", lines))
+            self.ctx.push(AlertDetail(self, name, a, lines))
+            return True
+        can = [na for na in self.alerts if self.clearable(*na)]
+        if k == "c" and self.alerts and self.clearable(*self.alerts[self.table.index]):
+            self.clear([self.alerts[self.table.index]])
+            return True
+        if k == "C" and len(can) > 1:
+            if self.ctx.confirm(f"Clear all {len(can)} alerts?", ["Each comes back only if something changes."]):
+                self.clear(can)
             return True
         if k == "r":
             self.show()
             return True
         return self.table.key(k)
+
+
+class AlertDetail(DetailScreen):
+    """One alert in full, with `c` to clear it."""
+
+    def __init__(self, parent, name, a, lines):
+        super().__init__(f"Alert {a['id']}", lines)
+        self.parent, self.name, self.alert = parent, name, a
+
+    def keys(self):
+        return ([("c", "clear")] if self.parent.clearable(self.name, self.alert) else []) + super().keys()
+
+    def key(self, k):
+        if k == "c" and self.parent.clearable(self.name, self.alert):
+            self.parent.clear([(self.name, self.alert)])
+            if not self.parent.ctx.dry_run:
+                self.parent.ctx.pop()
+            return True
+        return super().key(k)

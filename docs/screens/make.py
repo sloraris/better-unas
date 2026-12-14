@@ -39,8 +39,8 @@ SHOTS = {
 class Shots(CalendarFixture, unittest.TestCase):
     def test_shots(self):
         with_history(self.fake)
-        self.state = {"alerts": {"test_failed:SERIAL4": {
-            "msg": "Extended SMART test failed on Drive 4 (SERIAL4)", "level": "warning",
+        self.state = {"alerts": {"test:SERIAL4:41": {
+            "msg": "Drive 4: test failed\nThe drive ended it with an error. Retry in 7 days.", "level": "error",
             "since": "2026-11-12T03:15:00-07:00", "sent": "2026-11-12T03:15:00-07:00"}}}
         with open(os.path.join(self.home, "VERSION"), "w") as f:
             f.write("v0.2.0\n")

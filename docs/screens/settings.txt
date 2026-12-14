@@ -2,7 +2,7 @@
 │    1 Home     │  2 Calendar   │   3 Drives    │   4 Alerts    │  5 Settings  │
 └─ smart-scheduler ────────────────────────────────────────────────────────────┘
 
- ! installed   smart-scheduler/config                        no unsaved changes
+ ✗ installed   smart-scheduler/config                        no unsaved changes
  General
    Enabled                     [x] yes
    UniFi OS account            (none)

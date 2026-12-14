@@ -2,10 +2,10 @@
 │    1 Home     │  2 Calendar   │   3 Drives    │   4 Alerts    │  5 Settings  │
 └──────────────────────────────────────────────────────────────────────────────┘
 
- › ! 1 active alert
-     ! smart-scheduler: Extended SMART test failed on Drive 4 (…  12 Nov 03:15
+ › ✗ 1 active alert
+     ✗ smart-scheduler: Drive 4: test failed. The drive ended i…  12 Nov 03:15
 
-  ┌─ smart-scheduler 0.1.1 ────────────────────────────────────── ! warning ──┐
+  ┌─ smart-scheduler 0.1.1 ──────────────────────────────────────── ✗ error ──┐
   │ 7 drives scheduled, 4 due now                                             │
   │ Running       ▶ Drive 1 (SERIAL1)                               › Drive 1 │
   │ Next test     ○ Sun 22 Nov, Drive 4 (SERIAL4)                             │

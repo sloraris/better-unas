@@ -9,7 +9,6 @@ import os
 
 CONTRACT = 1
 HERE = os.path.dirname(os.path.abspath(__file__))
-LEVELS = {"error": "error", "warning": "warn", "warn": "warn"}
 
 
 def _load(name, filename):
@@ -19,7 +18,9 @@ def _load(name, filename):
     return mod
 
 
-hm = _load("better_unas_health_monitor", "health_monitor.py")
+hm = _load("better_unas_health_monitor", "health_monitor.py")          # puts the core library on the path
+
+from core.lib import alerts as A  # noqa: E402
 
 
 def _scheduler_installed():
@@ -46,20 +47,21 @@ def status(ctx):
     last = hm.parse_time((state.get("last") or {}).get("at"))
     if last:
         detail.append(f"Last check {last:%a %d %b %H:%M}")
-    level = _level(list((state.get("alerts") or {}).values()))
+    level = _level(list(A.open_alerts(state).values()))
     return {"enabled": True, "state": "warn" if level == "ok" and problems else level,
             "problems": problems, "detail": detail}
 
 
 def _one_line(a):
     """An alert with its message on one line, for a row."""
-    return dict(a, msg=hm.risk.first_lines(a["msg"]) if "\n" in a.get("msg", "") else a.get("msg", ""))
+    return dict(a, msg=A.one_line(a.get("msg", "")))
 
 
 def _worst(active, test):
-    """(key, alert) of the worst open alert whose key passes test, errors first."""
+    """(key, alert) of the worst open alert whose key passes test, errors
+    first and those cleared by hand last."""
     hits = sorted(((k, a) for k, a in active.items() if test(k)),
-                  key=lambda p: (p[1].get("level") != "error", p[0]))
+                  key=lambda p: (bool(p[1].get("cleared")), p[1].get("level") != "error", p[0]))
     return (hits[0], len(hits)) if hits else ((None, None), 0)
 
 
@@ -71,7 +73,7 @@ def _row(label, active, test, quiet):
     bad = a.get("level") == "error"
     value = a["msg"] + (f" (+{n - 1} more)" if n > 1 else "")
     return {"label": label, "value": value, "status": "failed" if bad else "warning",
-            "tone": "bad" if bad else "warn"}, key
+            "tone": "dim" if a.get("cleared") else "bad" if bad else "warn"}, key
 
 
 def summary(ctx):
@@ -99,24 +101,21 @@ def summary(ctx):
 
     t = hm.parse_time(last["at"])
     items = [smart, btrfs, parity, {"label": "Last check", "value": f"{t:%a %d %b %H:%M}", "tone": "dim"}]
-    n = len(active)
+    still = A.open_alerts(state)
+    n = len(still)
     headline = f"Watching {last['drives']} drives" if not n else f"{n} open alert{'s' if n != 1 else ''}"
-    return {"state": _level(list(active.values())), "headline": headline, "items": items}
+    return {"state": _level(list(still.values())), "headline": headline, "items": items}
 
 
 def alerts(ctx):
-    """state["alerts"] and state["resolved"] mapped onto the contract."""
+    """The open, cleared and recent alerts, from state.json."""
+    return A.listing(hm.load_state())
+
+
+def clear_alerts(ctx, ids):
+    """The Alerts tab's `c`. The core holds the run lock."""
     state = hm.load_state()
-    active = {k: _one_line(a) for k, a in (state.get("alerts") or {}).items()}
-    out = []
-    for key, a in sorted(active.items()):
-        since = a.get("since") or a.get("sent")
-        if since:
-            out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
-                        "active": True, "since": since, "last": a.get("sent") if a.get("told", True) else None})
-    for r in map(_one_line, state.get("resolved") or []):
-        if r.get("key") in active or not r.get("since"):
-            continue
-        out.append({"id": r["key"], "level": LEVELS.get(r.get("level"), "info"), "message": r.get("msg", ""),
-                    "active": False, "since": r["since"], "last": r.get("sent"), "resolved": r.get("resolved")})
-    return out
+    n = A.clear_by_hand(state, ids, ctx.now())
+    if n:
+        hm.TOOL.save_state(state, False)
+    return n
