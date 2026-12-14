@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.4.1 (2026-12-14)
+
+Alerts can be cleared, and those about SMART tests say how the test ended.
 
 ### better-unas
 
