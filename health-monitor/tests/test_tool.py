@@ -51,6 +51,70 @@ class Readers(unittest.TestCase):
         self.assertEqual(hm.parse_smartctl(fixture("smartctl_standby.json")),
                          {"asleep": True, "error": None, "attrs": {}})
 
+    def test_smartctl_logs_from_a_real_drive(self):
+        r = hm.parse_smartctl(fixture("smartctl_logs.json"))
+        self.assertEqual((r["passed"], r["errors"], r["temp"]), (True, 8, 32))
+        self.assertIn("UNC", r["error_kinds"][0])
+        self.assertEqual(r["progress"], {"left": 80, "minutes": 571})
+        self.assertEqual(r["long_minutes"], 571)
+        self.assertEqual([(x["long"], x["result"]) for x in r["tests"]],
+                         [(True, "stopped"), (True, "stopped"), (True, "passed"), (False, "passed")])
+
+    def test_self_test_results(self):
+        def entry(value, kind=2):
+            return hm.parse_self_test({"type": {"value": kind}, "status": {"value": value}, "lifetime_hours": 5, "lba": 9})
+        self.assertEqual(entry(0x79), {"long": True, "result": "failed", "hours": 5, "lba": 9})
+        self.assertEqual(entry(0x29)["result"], "stopped")
+        self.assertTrue(entry(0, 0x82)["long"])              # a captive long test
+        self.assertFalse(entry(0, 1)["long"])
+
+    def kernel_line(self, at, msg):
+        return json.dumps({"__REALTIME_TIMESTAMP": str(at), "MESSAGE": msg})
+
+    def test_kernel_log(self):
+        line = "blk_update_request: I/O error, dev sdb, sector 2387385 op 0x0:(READ) flags 0x0 phys_seg 5 prio class 0"
+        text = "\n".join([self.kernel_line(10, line), self.kernel_line(20, "md: md0: data-check done."),
+                          self.kernel_line(30, line.replace("sdb", "sdz")), "not json",
+                          json.dumps({"__REALTIME_TIMESTAMP": "40", "MESSAGE": [1, 2]})])
+        old, newest = hm.parse_kernel(text, {"sdb": "SER2"})
+        self.assertEqual((old, newest), ([{"serial": "SER2", "sector": 2387385, "op": "READ", "old": True}], 40))
+        self.assertEqual(hm.parse_kernel(text, {"sdb": "SER2"}, after=10), ([], 40))
+        self.assertEqual(hm.parse_kernel(text, {"sdb": "SER2"}, after=9)[0],
+                         [{"serial": "SER2", "sector": 2387385, "op": "READ"}])
+        self.assertEqual(hm.parse_kernel("", {}), ([], None))
+
+    def test_read_kernel_remembers_where_it_got_to(self):
+        calls, state = [], {}
+
+        def sh(*cmd, timeout=60):
+            calls.append(cmd)
+            return 0, self.kernel_line(5000000, "x") if len(calls) == 1 else ""
+        with mock.patch.object(hm, "sh", sh):
+            hm.read_kernel({}, state)
+            hm.read_kernel({}, state)
+        self.assertEqual(state["kernel_at"], 5000000)
+        self.assertNotIn("--since=@5", calls[0])
+        self.assertEqual(calls[1][-1], "--since=@5")
+
+    def test_layout_io_and_members(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        self.make_md(d, "md0", array_state="clean", degraded=0, sync_action="idle", mismatch_cnt=0, level="raid1",
+                     raid_disks=7)
+        part = os.path.join(d, "sdb", "sdb2")
+        os.makedirs(os.path.join(part, "holders", "md0"))
+        os.makedirs(os.path.join(d, "md0", "md", "dev-sdb2"))
+        for path, text in ((os.path.join(part, "start"), "2097152"), (os.path.join(part, "size"), "4194304"),
+                           (os.path.join(d, "sdb", "stat"), "1 0 100 5 2 0 50 7 0 0 0"),
+                           (os.path.join(d, "md0", "md", "dev-sdb2", "state"), "in_sync")):
+            with open(path, "w") as f:
+                f.write(text + "\n")
+        drives = {"SER2": {"device": "/dev/sdb", "drive": 2}}
+        self.assertEqual(hm.read_layout(drives, d), {"SER2": [{"start": 2097152, "size": 4194304, "array": "md0"}]})
+        self.assertEqual(hm.read_io(drives, d), {"SER2": 150})
+        md = hm.read_md(d, os.path.join(FIX, "swaps.txt"), os.path.join(FIX, "mounts.txt"), drives)["md0"]
+        self.assertEqual((md["members"], md["disks"], md["swap"]), ({"SER2": "in_sync"}, 7, True))
+
     def test_smartctl_garbage(self):
         self.assertEqual(hm.parse_smartctl("")["error"], "smartctl gave no JSON")
         self.assertEqual(hm.parse_smartctl('{"smartctl": {"exit_status": 1}}')["error"], "no SMART attributes")
@@ -107,12 +171,13 @@ class Readers(unittest.TestCase):
     def test_bay_drives_prefers_the_api_numbers(self):
         lsblk = "sda SER1 sata disk\nsdb SER2 sata disk\nsde SER5 sata disk\nmmcblk0 EMMC1 mmc disk\n"
         with mock.patch.object(hm, "sh", lambda *c, timeout=60: (0, lsblk)), \
-                mock.patch.object(hm, "storage_slots", lambda: {"SER1": 1, "SER2": 2, "SER5": 5, "GONE": 7}):
+                mock.patch.object(hm, "storage_drives", lambda: {
+                    s: {"slot": n, "reasons": []} for s, n in (("SER1", 1), ("SER2", 2), ("SER5", 5), ("GONE", 7))}):
             self.assertEqual(hm.bay_drives(), {"SER1": {"device": "/dev/sda", "drive": 1},
                                                "SER2": {"device": "/dev/sdb", "drive": 2},
                                                "SER5": {"device": "/dev/sde", "drive": 5}})
         with mock.patch.object(hm, "sh", lambda *c, timeout=60: (0, lsblk)), \
-                mock.patch.object(hm, "storage_slots", lambda: None):
+                mock.patch.object(hm, "storage_drives", lambda: None):
             self.assertEqual(sorted(hm.bay_drives()), ["SER1", "SER2", "SER5"])   # SATA only, no numbers
 
 
@@ -150,14 +215,14 @@ class Run(unittest.TestCase):
                          "btrfs": {"/dev/mapper/vg-lv": {"mount": "/volume/x", "counters": {"corruption_errs": 0}}},
                          "md": {"md3": {"state": "clean", "degraded": 0, "sync_action": "idle", "mismatch_cnt": 0,
                                         "level": "raid5", "data": True}}}
-        for name, value in (("state_file", os.path.join(self.dir, "state.json")),
+        for name, value in (("state_file", os.path.join(self.dir, "state.json")), ("base", self.dir),
                             ("verify_manifest", lambda: []), ("heal", lambda dry: []),
                             ("trigger_problems", lambda: []), ("ping", self.pings.append),
                             ("which", lambda x: "/usr/bin/" + x)):
             p = mock.patch.object(hm.TOOL, name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch.object(hm, "read_all", lambda: self.readings)
+        p = mock.patch.object(hm, "read_all", lambda state, t: self.readings)
         p.start()
         self.addCleanup(p.stop)
 
@@ -178,6 +243,42 @@ class Run(unittest.TestCase):
         state = hm.load_state()
         self.assertEqual(state["alerts"]["btrfs:/dev/mapper/vg-lv:corruption_errs"]["msg"],
                          "btrfs corruption errors on /volume/x: 0->1")
+
+    def command(self, fn, target, dry=False):
+        with mock.patch("builtins.print") as p:
+            code = fn(self.cfg, argparse.Namespace(dry_run=dry, target=target))
+        return code, "\n".join(str(c.args[0]) for c in p.call_args_list if c.args)
+
+    def test_verdict_timeline_and_clearing_by_hand(self):
+        self.run_once()
+        self.readings["smart"]["SER1"]["attrs"][197]["raw"] = 30
+        self.assertEqual(self.run_once(), 1)
+        self.assertTrue(hm.load_state()["alerts"]["drive:SER1"]["msg"].startswith("Drive 1: At risk\n"))
+        self.assertEqual([e["text"] for e in hm.load_history("SER1")][0], "S197 rose 0->30")
+        code, text = self.command(hm.cmd_drive, "1")
+        self.assertEqual(code, 0)
+        self.assertIn("Drive 1: At risk", text)
+        self.assertIn("S197 rose 0->30", text)
+        self.assertEqual(self.command(hm.cmd_drive, "9")[0], 2)
+        self.command(hm.cmd_clear, "1", dry=True)
+        self.assertIn("drive:SER1", hm.load_state()["alerts"])
+        self.assertEqual(self.command(hm.cmd_clear, "1")[0], 0)
+        state = hm.load_state()
+        self.assertNotIn("drive:SER1", state["alerts"])
+        self.assertIsNone(state["drives"]["SER1"]["incident"])
+        self.assertEqual(hm.load_history("SER1")[-1]["text"], "Drive 1: At risk cleared by hand")
+        self.assertIn("no verdict to clear", self.command(hm.cmd_clear, "1")[1])
+        self.assertEqual(self.run_once(), 0)
+
+    def test_timelines_keep_the_newest_and_a_dry_run_writes_none(self):
+        e = {"at": "2026-12-12T14:00:00-07:00", "kind": "sign"}
+        hm.add_history({"SER1": [dict(e, text=str(i)) for i in range(hm.HISTORY_KEEP + 5)]})
+        got = hm.load_history("SER1")
+        self.assertEqual((len(got), got[0]["text"]), (hm.HISTORY_KEEP, "5"))
+        with mock.patch("builtins.print"):
+            hm.add_history({"SER2": [dict(e, text="x")]}, dry=True)
+        self.assertEqual(hm.load_history("SER2"), [])
+        self.assertEqual(os.path.dirname(hm.history_file("../../etc/x")), os.path.join(self.dir, "history"))
 
     def test_turned_off_removes_the_triggers(self):
         removed = []
@@ -242,7 +343,7 @@ class Card(unittest.TestCase):
         s = self.plugin.summary(FakeCtx())
         self.assertEqual((s["state"], s["headline"]), ("ok", "Watching 7 drives"))
         self.assertEqual([(i["label"], i["value"]) for i in s["items"]], [
-            ("SMART", "7 drives, no rises, 3 asleep"),
+            ("Drives", "7 drives OK, 3 asleep"),
             ("btrfs", "no errors, 1 volume(s)"),
             ("Parity", "no mismatches found"),
             ("Arrays", "alerts off (UNAS alerts on these)"),
@@ -252,7 +353,7 @@ class Card(unittest.TestCase):
 
     def test_alerts_show_on_their_line(self):
         self.write({"last": self.LAST, "alerts": {
-            "smart:SER3:197": {"msg": "Drive 3 - S197 0->3 (SER3)", "level": "warning", "sent": self.LAST["at"],
+            "drive:SER3": {"msg": "Drive 3: Watch\nNo replacement needed at this point.\n\nFound: 3", "level": "warning", "sent": self.LAST["at"],
                                "since": self.LAST["at"]},
             "md:md3:mismatch": {"msg": "Parity check on md3 found 8 mismatched sectors", "level": "warning",
                                 "sent": self.LAST["at"], "since": self.LAST["at"]}}})
@@ -261,7 +362,7 @@ class Card(unittest.TestCase):
         self.assertEqual((s["state"], s["headline"]), ("warn", "2 open alerts"))
         smart = s["items"][0]
         self.assertEqual((smart["value"], smart["status"], smart["target"]),
-                         ("Drive 3 - S197 0->3 (SER3)", "warning", "Drives:SER3"))
+                         ("Drive 3: Watch. No replacement needed at this point. Found: 3", "warning", "Drives:SER3"))
         self.assertEqual(s["items"][2]["value"], "Parity check on md3 found 8 mismatched sectors")
 
     def test_alerts_list_active_and_resolved(self):

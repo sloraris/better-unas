@@ -14,7 +14,9 @@ is updated in place. readings is what health_monitor.py read this time:
 
 None for btrfs or md means it couldn't be read this time: nothing about it
 changes. The result is a list of ("raise", key, message, level) and
-("clear", key, message) for the caller's Alerts.
+("clear", key, message) for the caller's Alerts, plus the ("info", message)
+and ("log", serial, timeline entry) that risk.py adds: it turns what the drives
+report into one verdict per drive, and lists the further readings it uses.
 
 State it keeps:
 
@@ -23,11 +25,14 @@ State it keeps:
     state["btrfs"]      {device: {counter: last value}}
     state["md"]         {name: last sync_action}
     state["rises"]      {alert key: {"msg", "level", "opened", "last"}}: open
-                        SMART, btrfs and pre-fail alerts, cleared after
+                        btrfs and close-to-failing alerts, cleared after
                         QUIET_DAYS with no further rise
+    state["drives"]     the drives' verdicts (risk.py)
 """
 
 import datetime as dt
+
+import risk
 
 # Raw-count pre-fail limits at install, by attribute (settings).
 PREFAIL_KEYS = {5: "PREFAIL_S5", 187: "PREFAIL_S187", 197: "PREFAIL_S197", 198: "PREFAIL_S198"}
@@ -66,11 +71,13 @@ def _parse(s):
 def sample(cfg, state, readings, t):
     actions = []
     first = "baselined" not in state
-    actions += _smart(cfg, state, readings.get("smart") or {}, t, first)
+    changes, scrubs = {}, []
+    actions += _smart(cfg, state, readings.get("smart") or {}, t, first, changes)
     if readings.get("btrfs") is not None:
         actions += _btrfs(cfg, state, readings["btrfs"], t)
     if readings.get("md") is not None:
-        actions += _md(cfg, state, readings["md"])
+        actions += _md(cfg, state, readings["md"], scrubs)
+    actions += risk.update(cfg, state, readings, changes, scrubs, t)
     actions += _expire(cfg, state, t)
     state.setdefault("baselined", _iso(t))
     return actions
@@ -101,7 +108,9 @@ def _expire(cfg, state, t):
 
 # ------------------------------------------------------------------ SMART
 
-def _smart(cfg, state, readings, t, first):
+def _smart(cfg, state, readings, t, first, changes):
+    """The close-to-failing warnings at install, and into `changes` every
+    watched counter that moved, for risk.py: {serial: {id: (old, new)}}."""
     watched = [int(i) for i in cfg["WATCH_ATTRIBUTES"]]
     excluded = set(cfg["EXCLUDE_SERIALS"])
     last = state.setdefault("smart", {})
@@ -129,18 +138,9 @@ def _smart(cfg, state, readings, t, first):
                     level = _rise(cfg, state, f"prefail:{serial}", msg, "warning", t)
                     out.append(("raise", f"prefail:{serial}", msg, level))
             continue
-        for k, new in now.items():
-            old = prev.get(k)
-            if old is not None and new > old:
-                key = f"smart:{serial}:{k}"
-                again = key in rises
-                jump = new - old >= cfg["RISE_ERROR_JUMP"]
-                level = "error" if again or jump else "warning"
-                note = (f", rose again within {cfg['QUIET_DAYS']} days" if again
-                        else f", up {new - old} at once" if jump else "")
-                msg = f"{name} - S{k} {old}->{new}{note} ({serial})"
-                level = _rise(cfg, state, key, msg, level, t)
-                out.append(("raise", key, msg, level))
+        moved = {k: (prev[k], new) for k, new in now.items() if k in prev and new != prev[k]}
+        if moved:
+            changes[serial] = moved
         prev.update(now)
     return out
 
@@ -186,7 +186,7 @@ def _btrfs(cfg, state, readings, t):
 
 # ------------------------------------------------------------------ md
 
-def _md(cfg, state, readings):
+def _md(cfg, state, readings, scrubs):
     last = state.setdefault("md", {})
     out = []
     for name in sorted(readings):
@@ -196,6 +196,8 @@ def _md(cfg, state, readings):
         # A scrub that finished since the last sample: say what it found, once.
         # Swap mirrors are left out: mismatches there are normal, since a page
         # can change while it is being written to each copy.
+        if was in MD_SCRUBS and action == "idle":
+            scrubs.append((name, was, r.get("mismatch_cnt") or 0))
         if was in MD_SCRUBS and action == "idle" and r.get("data"):
             n = r.get("mismatch_cnt") or 0
             if n > 0:

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- health-monitor: one verdict per drive (Watch, At risk or Pre-fail) replaces
+  the separate SMART counter alerts. Each message says what was found, the
+  drive's and the array's health, what was running at the time, and what
+  comes next. Alerts already open are taken over.
+- health-monitor: a timeline per drive, kept through updates, and the commands
+  `better-unas health-monitor drive <n>` and `clear <n>`.
+- health-monitor: a warning when a long test stops making progress.
 - health-monitor: the result of a scrub UniFi starts is reported too. Only
   checks were followed, and UniFi's scrub runs as a repair. Mismatches in swap
   arrays no longer alert: they are normal there.
