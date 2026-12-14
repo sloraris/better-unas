@@ -14,7 +14,7 @@ Tested on a UNAS Pro.
 |---|---|
 | Watched SMART counters (S5, S187, S197, S198 by default; S199 offered) on every drive in a bay | A rise is a warning, e.g. `Drive 3 - S197 0->3 (SERIAL)`. It's an error if the same counter rises again before its alert clears, or rises by `RISE_ERROR_JUMP` (10) or more in one reading. |
 | btrfs device error counters, per volume | A rise in corruption errors is an error; a rise in write, read, flush or generation errors is a warning. |
-| md parity checks | A check that finishes with mismatches is a warning, once per check. The next clean check clears it. |
+| md parity checks | A check that finishes with mismatches is a warning, once per check, whether UniFi, scrub-repair or a person started it. The next clean check clears it. Swap arrays don't count: mismatches are normal there. |
 | md array state (`MD_STATE_ALERTS`, off by default) | A degraded data array is an error, cleared with "has recovered". Off by default because UNAS already alerts on it. Swap arrays never count. |
 
 SMART and btrfs alerts clear after `QUIET_DAYS` (7) with no further rise. A

@@ -205,6 +205,24 @@ class Md(unittest.TestCase):
         out = M.sample(CFG, state, {"md": {"md3": md()}}, T0 + dt.timedelta(days=30, hours=8))
         self.assertIn(("clear", "md:md3:mismatch", "Parity check on md3 found no mismatches"), out)
 
+    def scrub(self, action, **after):
+        state = {}
+        M.sample(CFG, state, {"md": {"md3": md(sync_action=action, data=after.get("data", True))}}, T0)
+        out = M.sample(CFG, state, {"md": {"md3": md(**after)}}, T0 + dt.timedelta(hours=10))
+        return [a[2] for a in out if a[0] == "raise"]
+
+    def test_unifis_scrub_is_a_repair_and_is_reported(self):
+        self.assertEqual(self.scrub("repair", mismatch_cnt=128),
+                         ["Parity check on md3 found 128 mismatched sectors and rewrote them"])
+        self.assertEqual(self.scrub("repair"), [])
+
+    def test_building_and_rebuilding_are_not_scrubs(self):
+        for action in ("resync", "recover", "reshape"):
+            self.assertEqual(self.scrub(action, mismatch_cnt=128), [], action)
+
+    def test_swap_mismatches_are_normal(self):
+        self.assertEqual(self.scrub("check", mismatch_cnt=128, data=False, level="raid1"), [])
+
     def test_state_alerts_off_by_default(self):
         state = {}
         out = M.sample(CFG, state, {"md": {"md3": md(degraded=1)}}, T0)
