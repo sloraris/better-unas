@@ -9,6 +9,12 @@
   estimate doesn't count. It sends a warning and the test is retried.
 - smart-scheduler: a failed-test alert clears once a later long test passes.
   It used to stay open for good.
+- smart-scheduler: the Drive page and the Calendar also show tests started
+  outside UniFi Drive, from the drive's own log. A full one counts toward the
+  schedule. One that was stopped or too short is shown, marked as such, and
+  doesn't count. Selective tests are listed as well.
+- smart-scheduler: a cancelled test shows as stopped, not failed, and its
+  alert says so. It is still retried after 7 days.
 - health-monitor: one verdict per drive (Watch, At risk or Pre-fail) replaces
   the separate SMART counter alerts. Each message says what was found, the
   drive's and the array's health, what was running at the time, and what

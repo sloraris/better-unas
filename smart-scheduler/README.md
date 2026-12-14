@@ -31,7 +31,7 @@ or moved drives are handled automatically.
 | Older than ~5 years of power-on time | 60 days |
 | A watched attribute (S5/S187/S197/S198) rose since its last test | Next eligible night, then 30 days until a test passes with no further rise |
 | A UniFi risk reason, or a state other than optimal | 30 days |
-| Last test failed or aborted | 7 days later, and you get an alert |
+| Last test failed, was stopped or was too short | 7 days later, and you get an alert |
 
 A count that stays where it is doesn't shorten anything: a drive with 14
 offline-uncorrectable sectors that keeps passing its tests is on its normal
@@ -62,6 +62,15 @@ start a test, so the two always agree as long as nothing on the NAS changes.
 A long test that passes in under half the drive's own estimate can't have read
 the whole drive. It doesn't count: it sends a warning, and the drive is
 retried after `RETRY_FAILED_DAYS`, like a failed test.
+
+Tests started outside UniFi Drive (with `smartctl` or another tool) come from
+the drive's own log, for the last 60 days. The Drive page and the Calendar
+show them as "outside UniFi", with a `~` because the log only gives the end to
+within about an hour. One that passes in full counts like any other test, and
+one that fails is reported and retried. One that was stopped or too short is
+marked and changes nothing. Selective tests (`smartctl -t select`) are listed
+too, and don't affect the schedule: the log doesn't say which part of the
+drive they read.
 
 ### Urgent tests
 
@@ -265,7 +274,7 @@ in `/persistent/better-unas/better-unas.conf`; smart-scheduler reads them
 from there, and from its own `config` for any key `better-unas.conf` doesn't
 set. You'll hear about:
 
-- a failed or aborted extended test
+- an extended test that failed, was stopped or was too short to count
 - the API, the account it uses, or required tools going missing
 - triggers it restored, and firmware updates it noticed
 - problems clearing (a "Resolved:" message)

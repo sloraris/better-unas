@@ -7,7 +7,7 @@
    ↳ starts 01:00, ends about 15:16
    ↳ why: retry (retrying: last test ended failed/failed)
 
- Test history (UniFi Drive)
+ Test history
  ▶ Drive 1  ST4000VN006-3CW104  SERIAL1
    ↳ extended test running, started 00:10
 

@@ -15,7 +15,7 @@
  │                                    │  │ Interface CRC errors none     S199 │
  └────────────────────────────────────┘  └────────────────────────────────────┘
 
- Test history (UniFi Drive)
+ Test history
    Type      Started           Took    Result
    extended  Thu 12 Nov 01:00  2h 10m  ✗ failed
 

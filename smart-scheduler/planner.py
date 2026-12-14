@@ -112,15 +112,99 @@ def mark_short(history, minutes):
     to have read the whole drive. Without an estimate or both times, none is."""
     def short(h):
         start, end = parse_time(h.get("createdAt")), parse_time(h.get("finishedAt"))
-        return (minutes and start and end and str(h.get("type")).lower() == "extended" and not is_running(h)
+        return (minutes and start and end and not h.get("outside") and str(h.get("type")).lower() == "extended" and not is_running(h)
                 and is_good(h) and dt.timedelta(0) < end - start < dt.timedelta(minutes=minutes * TOO_SHORT))
-    return [dict(h, short=True) if short(h) else h for h in history]
+    return [dict(h, short=True, needs_minutes=minutes) if short(h) else h for h in history]
+
+
+OUTSIDE_DAYS = 60     # older tests in a drive's log can't be dated well enough
+MATCH = dt.timedelta(hours=2)
+
+
+def outside_tests(log, hours, minutes, listed, most, t):
+    """The finished tests in a drive's own log that UniFi doesn't list (started
+    with smartctl or another tool), in the form of UniFi's entries.
+
+    log: the drive's entries, newest first: {"key", "type", "result", "hours"}.
+    hours: the drive's running hours now; they date each entry to within an
+    hour or so, for a drive that stays on. listed: UniFi's history. most:
+    {key: minutes}, the longest a test can have taken, as seen by the runs.
+
+    The start isn't logged. A test began after the one before it in the log
+    ended, which limits its length too. `most_minutes` is the tighter limit."""
+    ends = {i: t - dt.timedelta(hours=hours - x["hours"]) for i, x in enumerate(log)
+            if 0 <= hours - x["hours"] <= OUTSIDE_DAYS * 24}
+
+    def gap(x, end, h):
+        """How far apart two records of what may be one test are, or None."""
+        if str(h.get("type")).lower() != x["type"]:
+            return None
+        if is_running(h):                    # UniFi hasn't noticed yet that it ended
+            start = parse_time(h.get("createdAt"))
+            return dt.timedelta(days=1) if start is not None and end >= start else None
+        fin = parse_time(h.get("finishedAt"))
+        if fin is None or is_good(h) != (x["result"] == "passed"):
+            return None
+        apart = abs(fin - end)
+        # A drive that sleeps counts fewer hours, so older entries get more room.
+        return apart if apart <= MATCH + (t - end) * 0.05 else None
+
+    # The closest records pair up first, so tests a few hours apart stay apart.
+    pairs = [(gap(log[i], end, h), i, j) for i, end in ends.items() for j, h in enumerate(listed)]
+    known, used = set(), set()
+    for _, i, j in sorted(p for p in pairs if p[0] is not None):
+        if i not in known and j not in used:
+            known.add(i)
+            used.add(j)
+    out = []
+    for i, end in ends.items():
+        x = log[i]
+        if i in known:
+            continue
+        limits = [most[x["key"]]] if x["key"] in most else []
+        if i + 1 < len(log) and x["hours"] >= log[i + 1]["hours"]:
+            limits.append((x["hours"] - log[i + 1]["hours"] + 1) * 60)
+        longest = min(limits) if limits else None
+        short = bool(x["result"] == "passed" and x["type"] == "extended" and minutes and longest is not None
+                     and longest < minutes * TOO_SHORT)
+        status, result = {"passed": ("successful", "optimal"), "stopped": ("stopped", "stopped")}.get(
+            x["result"], ("failed", "failed"))
+        out.append({"id": "log:" + x["key"], "type": x["type"], "status": status, "result": result,
+                    "createdAt": None, "finishedAt": end.isoformat(timespec="seconds"), "outside": True,
+                    "short": short, "most_minutes": longest, "needs_minutes": minutes})
+    return out
+
+
+def hm(minutes):
+    h, m = divmod(int(minutes), 60)
+    return f"{h}h {m:02d}m" if h else f"{m}m"
+
+
+def short_text(test):
+    """Why a test that passed too soon doesn't count, or ""."""
+    if outcome(test) != "too short":
+        return ""
+    return "a full read takes about " + hm(test["needs_minutes"])
+
+
+def counts(test):
+    """Whether a test counts for the schedule. One run outside UniFi that was
+    stopped or too short is shown, and changes nothing. Nor does a selective
+    test: the log doesn't say which part of the drive it read."""
+    if str(test.get("type")).lower() == "selective":
+        return False
+    return not (test.get("outside") and outcome(test) in ("stopped", "too short"))
+
+
+STOPPED = {"stopped", "cancelled", "canceled", "aborted"}
 
 
 def outcome(test):
-    """"running", "passed", "too short" or "failed"."""
+    """"running", "passed", "too short", "stopped" or "failed"."""
     if is_running(test):
         return "running"
+    if STOPPED & {str(test.get("status")).lower(), str(test.get("result")).lower()}:
+        return "stopped"                     # someone or something ended it: no verdict on the drive
     return "passed" if is_good(test) else "too short" if test.get("short") else "failed"
 
 
@@ -177,7 +261,7 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
     A count that rises makes the drive due at once and puts it on the
     warning interval until a test passes with no further rise.
     """
-    extended = [h for h in history if str(h.get("type")).lower() == "extended"]
+    extended = [h for h in history if str(h.get("type")).lower() == "extended" and counts(h)]
     finished = sorted((h for h in extended if not is_running(h)),
                       key=lambda h: h.get("finishedAt") or "", reverse=True)
     last_good = next((h for h in finished if is_good(h)), None)
@@ -216,8 +300,10 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
 
     if latest is not None and not is_good(latest):
         due = parse_time(latest["finishedAt"]) + dt.timedelta(days=cfg["RETRY_FAILED_DAYS"])
-        reason, cause = ("retrying: last test passed too soon to have read the whole drive" if latest.get("short")
-                         else f"retrying: last test ended {latest.get('status')}/{latest.get('result')}"), "retry"
+        reason, cause = {
+            "too short": "retrying: last test passed too soon to have read the whole drive",
+            "stopped": "retrying: last test was stopped before it finished",
+        }.get(outcome(latest), f"retrying: last test ended {latest.get('status')}/{latest.get('result')}"), "retry"
     elif last_good is None:
         due, reason, cause = t, "never tested; first test sets a baseline", "baseline"
     elif increased:

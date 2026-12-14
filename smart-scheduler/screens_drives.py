@@ -6,7 +6,7 @@ A list of the SMART-capable drives, and Enter on one for its details:
     snooze and exclusion
   - key SMART values: temperature, power-on hours and attributes S5, S187, S197,
     S198 and S199, with a rise since the last test marked
-  - UniFi Drive's own test history (quick and extended)
+  - UniFi Drive's test history, plus tests only the drive's own log has
 
 Actions, on the list and in the details:
 
@@ -65,7 +65,7 @@ def gather(env, ctx):
             if x["outcome"] == "running":
                 if not x.get("outside"):
                     since[x["serial"]] = x["start"]
-            else:
+            elif x.get("counts", True):
                 done[x["serial"]] = {"at": x["end"] or x["start"], "outcome": x["outcome"]}
     snoozes = {z["serial"]: z for z in data["snoozes"]}
     drives = []
@@ -75,7 +75,8 @@ def gather(env, ctx):
                            override=cfg.overrides.get(d["serial"]),
                            last_done=done.get(d["serial"]), running_since=since.get(d["serial"]),
                            last_failed=(done.get(d["serial"]) or {}).get("outcome") == "failed",
-                           last_short=(done.get(d["serial"]) or {}).get("outcome") == "too short"))
+                           last_short=(done.get(d["serial"]) or {}).get("outcome") == "too short",
+                           last_stopped=(done.get(d["serial"]) or {}).get("outcome") == "stopped"))
     return {"now": data["now"], "drives": drives, "problems": data["problems"]}
 
 
@@ -153,11 +154,11 @@ def last_test(ss, d, tz):
     return t.astimezone(tz) if t else None
 
 
-OUTCOME_KIND = {"passed": "ok", "too short": "warning", "failed": "failed"}
+OUTCOME_KIND = {"passed": "ok", "too short": "warning", "stopped": "warning", "failed": "failed"}
 
 
 def last_done(ss, d, tz):
-    """(time, "passed" | "too short" | "failed") of the last finished extended test, or None."""
+    """(time, "passed" | "too short" | "stopped" | "failed") of the last finished extended test, or None."""
     if d.get("last_done"):
         return d["last_done"]["at"], d["last_done"]["outcome"]
     t = last_test(ss, d, tz)
@@ -223,6 +224,8 @@ def state(d, today):
         return "failed", "last test failed"
     if d.get("last_short"):
         return "warning", "last test too short"
+    if d.get("last_stopped"):
+        return "warning", "last test stopped"
     if d.get("snooze"):
         return None, "snoozed"
     if d.get("cause") == "warning signs" or d.get("source") == "watch":
@@ -287,6 +290,8 @@ def panel_line(ss, d, now, mid="·"):
     plan = f"{_when(nxt, now)}" if nxt else "not in the plan yet"
     if d.get("last_failed") and done:
         return "failed", f"Last test failed {_date(done[0], now)}. Retry: {plan}.", "normal"
+    if d.get("last_stopped") and done:
+        return "warning", f"Last test stopped {_date(done[0], now)}. Retry: {plan}.", "normal"
     if d.get("last_short") and done:
         return "warning", f"Last test {_date(done[0], now)} ended too soon to count. Retry: {plan}.", "normal"
     if d.get("snooze"):
@@ -357,7 +362,10 @@ def health_rows(d, extra):
 
 
 def history_rows(ss, history, tz, now=None):
-    """Table rows, newest first: type, started, took, result."""
+    """Table rows, newest first: type, started, took, result.
+
+    For a test run outside UniFi Drive only the end is known, to the hour or
+    so: its time gets a "~", and Took says the longest it can have been."""
     rows = []
 
     def when(h):
@@ -374,11 +382,19 @@ def history_rows(ss, history, tz, now=None):
         else:
             word = ss.planner.outcome(h)
             detail = "/".join(str(h.get(k) or "?") for k in ("status", "result")) if word == "failed" else ""
-            result = ("status", OUTCOME_KIND[word], word,
-                      "" if detail == "failed/failed" else detail)
+            notes = ["" if detail == "failed/failed" else detail]
+            if word == "too short":
+                notes.append(f"needs {ss.planner.hm(h['needs_minutes'])}")
+            if h.get("outside"):
+                notes.append("outside UniFi")
+            result = ("status", OUTCOME_KIND[word], word, ", ".join(n for n in notes if n))
             took = _took(start, fin)
+            if h.get("outside"):
+                most = h.get("most_minutes")
+                took = f"<{ss.planner.hm(most)}" if most and h["short"] else ""
         rows.append([str(h.get("type", "?")).lower(),
-                     _when(start.astimezone(tz), now) if start else ("unknown", "dim"),
+                     ("~" if h.get("outside") else "") + _when(start.astimezone(tz), now) if start
+                     else ("unknown", "dim"),
                      took, result])
     return rows
 
@@ -848,7 +864,7 @@ class DriveScreen:
         self.render_health(W.panel(c, 2, lw + 2, h, rw, "Health"), d)
         # History fills the rest.
         y = 2 + h + 1
-        W.heading(c, y, 0, "Test history (UniFi Drive)")
+        W.heading(c, y, 0, "Test history")
         self.history.render(c.sub(y + 1, 0, max(2, c.height - y - 1), c.width))
         self.actions.render(c)
 

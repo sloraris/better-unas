@@ -313,7 +313,7 @@ The mockups below show layout only. Tones and chips are described under each one
  │                                    │  │ Interface CRC errors        0 S199  │
  └────────────────────────────────────┘  └─────────────────────────────────────┘
 
- Test history (UniFi Drive)
+ Test history
    Type       Started            Took      Result
    extended   Thu 12 Nov 01:00   2h 10m    ✗ failed  read failure
    extended   Mon 10 Aug 00:40   9h 02m    ✓ passed
