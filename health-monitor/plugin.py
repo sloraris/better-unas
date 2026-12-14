@@ -51,6 +51,11 @@ def status(ctx):
             "problems": problems, "detail": detail}
 
 
+def _one_line(a):
+    """An alert with its message on one line, for a row."""
+    return dict(a, msg=hm.risk.first_lines(a["msg"]) if "\n" in a.get("msg", "") else a.get("msg", ""))
+
+
 def _worst(active, test):
     """(key, alert) of the worst open alert whose key passes test, errors first."""
     hits = sorted(((k, a) for k, a in active.items() if test(k)),
@@ -78,11 +83,11 @@ def summary(ctx):
     last = state.get("last")
     if not last:
         return {"state": "unknown", "headline": "No check yet; one runs every 15 minutes", "items": []}
-    active = state.get("alerts") or {}
+    active = {k: _one_line(a) for k, a in (state.get("alerts") or {}).items()}
 
     asleep = f", {last['asleep']} asleep" if last.get("asleep") else ""
-    smart, key = _row("SMART", active, lambda k: k.startswith(("smart:", "prefail:")),
-                      f"{last['drives']} drives, no rises{asleep}")
+    smart, key = _row("Drives", active, lambda k: k.startswith(("drive:", "prefail:", "stall:")),
+                      f"{last['drives']} drives OK{asleep}")
     if key and _scheduler_installed():
         smart.update(target=f"Drives:{key.split(':')[1]}", target_label="Drive page")
 
@@ -110,14 +115,14 @@ def summary(ctx):
 def alerts(ctx):
     """state["alerts"] and state["resolved"] mapped onto the contract."""
     state = hm.load_state()
-    active = state.get("alerts") or {}
+    active = {k: _one_line(a) for k, a in (state.get("alerts") or {}).items()}
     out = []
     for key, a in sorted(active.items()):
         since = a.get("since") or a.get("sent")
         if since:
             out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
                         "active": True, "since": since, "last": a.get("sent")})
-    for r in state.get("resolved") or []:
+    for r in map(_one_line, state.get("resolved") or []):
         if r.get("key") in active or not r.get("since"):
             continue
         out.append({"id": r["key"], "level": LEVELS.get(r.get("level"), "info"), "message": r.get("msg", ""),

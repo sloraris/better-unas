@@ -215,6 +215,8 @@ class UpdateTests(Base):
         alpha = os.path.join(self.home, "alpha")
         write(os.path.join(alpha, "config"), "ENABLED=yes\n# my edits\nWINDOW=01:00-05:00\n")
         write(os.path.join(alpha, "state.json"), '{"tests": 3}')
+        os.makedirs(os.path.join(alpha, "history"))
+        write(os.path.join(alpha, "history", "SER1.jsonl"), "{}")
         write(os.path.join(alpha, ".lock"), "")
         write(os.path.join(alpha, "stale.py"), "removed from the release")
         I.uninstall_tool(self.home, "beta")
@@ -237,6 +239,7 @@ class UpdateTests(Base):
         # Config, state and lock untouched; the release's files replaced the old ones.
         self.assertEqual(read(os.path.join(alpha, "config")), "ENABLED=yes\n# my edits\nWINDOW=01:00-05:00\n")
         self.assertEqual(read(os.path.join(alpha, "state.json")), '{"tests": 3}')
+        self.assertEqual(read(os.path.join(alpha, "history", "SER1.jsonl")), "{}")
         self.assertTrue(os.path.exists(os.path.join(alpha, ".lock")))
         self.assertFalse(os.path.exists(os.path.join(alpha, "stale.py")))
         self.assertFalse(os.path.exists(os.path.join(alpha, "new_in_v0.2.0.txt")))

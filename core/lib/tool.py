@@ -41,6 +41,7 @@ ENTRY = "better-unas"
 
 # Files in a tool's folder that are its own data, not code: never in the manifest.
 DATA = ("config", "state.json", ".lock", "manifest.sha256", "tool.conf.uninstalled", busy.FILE)
+DATA_DIRS = ("history",)      # folders of its own data, the same
 
 
 class Tool:
@@ -128,7 +129,8 @@ class Tool:
         """The tool's code and templates, relative to its folder, sorted."""
         out = []
         for root, dirs, files in os.walk(self.base):
-            dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+            top = root == self.base
+            dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (top and d in DATA_DIRS))
             for f in files:
                 rel = os.path.relpath(os.path.join(root, f), self.base)
                 if rel in DATA or f.endswith(".pyc") or ".tmp-" in f:
