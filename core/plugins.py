@@ -72,6 +72,7 @@ PLUGIN_OPTIONAL = ("screens", "validate", "send_test", "preview", "calendar")
 # A tool reads them from there with its own config as a fallback, so they may
 # still sit in a tool's config; that is never an "unknown setting".
 SHARED_KEYS = S.SHARED_KEYS
+RETIRED_KEYS = S.RETIRED_KEYS      # settings earlier versions had; ignored
 STATES = ("ok", "warn", "error", "off", "unknown")
 TONES = ("normal", "good", "warn", "bad", "dim")
 # Status kinds an item may show as a glyph before its value (core/tui/theme.py STATUS).

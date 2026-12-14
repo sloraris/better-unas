@@ -5,9 +5,7 @@
  Settings to check before the first run; the rest are on the Settings tab.
 
  How often each drive gets an extended test
-   Healthy drive               90 days
-   Drive with warning signs    30 days
-   Old drive                   60 days
+   Test every                  180 days
 
  When tests may start
    Start window                00:00 to 05:00
@@ -17,9 +15,11 @@
 
 
 
+
+
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Days between tests on a healthy drive.                                       │
-│                                                                              │
+│ Days between tests. A drive whose error counts rise is tested right away,    │
+│ whatever this says.                                                          │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐

@@ -97,16 +97,8 @@ def summary(ctx):
     parity, _ = _row("Parity", active, lambda k: k.startswith("md:") and k.endswith(":mismatch"),
                      "no mismatches found")
 
-    arrays = last.get("arrays") or {}
-    data = sorted(n for n, a in arrays.items() if a.get("data"))
-    if cfg["MD_STATE_ALERTS"]:
-        md, _ = _row("Arrays", active, lambda k: k.startswith("md:") and k.endswith(":state"),
-                     ", ".join(f"{n} {arrays[n]['state']}" for n in data) or "no data arrays")
-    else:
-        md = {"label": "Arrays", "value": "alerts off (UNAS alerts on these)", "tone": "dim"}
-
     t = hm.parse_time(last["at"])
-    items = [smart, btrfs, parity, md, {"label": "Last check", "value": f"{t:%a %d %b %H:%M}", "tone": "dim"}]
+    items = [smart, btrfs, parity, {"label": "Last check", "value": f"{t:%a %d %b %H:%M}", "tone": "dim"}]
     n = len(active)
     headline = f"Watching {last['drives']} drives" if not n else f"{n} open alert{'s' if n != 1 else ''}"
     return {"state": _level(list(active.values())), "headline": headline, "items": items}
@@ -121,7 +113,7 @@ def alerts(ctx):
         since = a.get("since") or a.get("sent")
         if since:
             out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
-                        "active": True, "since": since, "last": a.get("sent")})
+                        "active": True, "since": since, "last": a.get("sent") if a.get("told", True) else None})
     for r in map(_one_line, state.get("resolved") or []):
         if r.get("key") in active or not r.get("since"):
             continue

@@ -13,14 +13,8 @@ ENABLED=yes
 DRIVE_USER=
 
 # --- How often each drive gets an extended test ------------------------------
-# Healthy drive.
-INTERVAL_DAYS=90
-# Drive with warning signs: a WARN_ATTRIBUTES count that rose and has had no
-# clean test since, a UniFi risk reason, or a UniFi state other than optimal.
-WARN_INTERVAL_DAYS=30
-# Drive older than OLD_DRIVE_HOURS of power-on time (43800 h is about 5 years).
-OLD_INTERVAL_DAYS=60
-OLD_DRIVE_HOURS=43800
+# A drive whose WARN_ATTRIBUTES counts rise is tested right away as well.
+INTERVAL_DAYS=180
 # After a test fails or is aborted, smart-scheduler alerts and tests that drive
 # again this many days later.
 RETRY_FAILED_DAYS=7
@@ -28,10 +22,6 @@ RETRY_FAILED_DAYS=7
 # drive due on the next eligible night; a count that stays the same is ignored.
 # S5 reallocated, S187 reported uncorrectable, S197 pending, S198 offline uncorrectable
 WARN_ATTRIBUTES=5,187,197,198
-
-# Test the area around sectors health-monitor finds unreadable, once, at the next
-# hourly check with nothing else running. It only reads. Needs health-monitor.
-TEST_FAILED_SECTORS=yes
 
 # Per-drive intervals, by serial number:  SERIAL:DAYS,SERIAL:DAYS
 INTERVAL_OVERRIDES=
@@ -61,19 +51,3 @@ BACKUP_AVOID=yes
 # Don't start a test that could still be running this many hours before a
 # task starts, or until this many hours after its estimated end.
 BACKUP_MARGIN_HOURS=1
-# How long a task with no run history is assumed to take, in hours.
-BACKUP_DEFAULT_HOURS=4
-# Upload speed to the backup provider in Mbit/s, used with no run history when
-# the task has no bandwidth limit. 0 = unknown (BACKUP_DEFAULT_HOURS applies).
-BACKUP_UPLOAD_MBPS=0
-
-# --- Heartbeat --------------------------------------------------------------------
-# Empty: the shared heartbeat URLs in better-unas.conf are used. Set these to
-# give smart-scheduler its own check, with an hourly period.
-OWN_HEARTBEAT_URL=
-OWN_HEARTBEAT_FAIL_URL=
-
-# Notifications (webhook, heartbeat, alert repeat) are shared by every tool:
-# set them in Settings › Notifications, saved in better-unas.conf next to this
-# folder. WEBHOOK_URL and the other notification keys set here are still read
-# when better-unas.conf doesn't set them.

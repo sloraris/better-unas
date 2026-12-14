@@ -1,20 +1,20 @@
-                                                                               ↑
-UniFi backups and replication
-  Avoid backup tasks          [x] yes
-  Backup margin               1 hours
-  Default backup length       4 hours
-  Upload speed                0 Mbit/s
+When tests may start                                                           ↑
+  Start window                00:00 to 05:00
+  Tests at once               1
+  Starts per night            1
+  Scrub margin                2 hours
+  Duration factor             1.5
+  Busy drive above            20000 KB/s
 
-Heartbeat
-  Empty: the shared heartbeat ┌─ Webhook format ─┐s are used.
-  Own heartbeat URL           │  text            │
-  Own heartbeat URL on failu… │› json            │
+UniFi backups and replication ┌─ Webhook format ─┐
+  Avoid backup tasks          │  text            │
+  Backup margin               │› json            │
                               │  slack           │
 Notifications                 │  discord         │
   Webhook URL                 └──────────────────┘
 * Webhook format              ‹ json ›                                         ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ How alerts are sent. text is a plain body, which ntfy and most receivers     │
-│ take.                                                                        │
+│ take. discord sends each alert as a colored embed.                           │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘

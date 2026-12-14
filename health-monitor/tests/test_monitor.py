@@ -28,7 +28,7 @@ M = load("hm_monitor", os.path.join(TOOL, "monitor.py"))
 T0 = dt.datetime(2026, 11, 22, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=-7)))
 CFG = {"WATCH_ATTRIBUTES": [5, 187, 197, 198], "RISE_ERROR_JUMP": 10, "QUIET_DAYS": 7,
        "EXCLUDE_SERIALS": [], "PREFAIL_MARGIN": 10, "PREFAIL_S5": 100, "PREFAIL_S187": 10,
-       "PREFAIL_S197": 10, "PREFAIL_S198": 100, "MD_STATE_ALERTS": False}
+       "PREFAIL_S197": 10, "PREFAIL_S198": 100}
 
 
 def attrs(**raw):
@@ -207,17 +207,6 @@ class Md(unittest.TestCase):
         state = {}
         out = M.sample(CFG, state, {"md": {"md3": md(degraded=1)}}, T0)
         self.assertFalse([a for a in out if a[0] == "raise"])
-
-    def test_state_alerts_when_on_cover_data_arrays_only(self):
-        cfg = dict(CFG, MD_STATE_ALERTS=True)
-        state = {}
-        out = M.sample(cfg, state, {"md": {"md0": md(level="raid1", degraded=3, data=False),
-                                           "md3": md(degraded=1, sync_action="recover")}}, T0)
-        raised = [a for a in out if a[0] == "raise"]
-        self.assertEqual(raised, [("raise", "md:md3:state",
-                                   "Array md3 (raid5) is degraded: 1 member(s) missing, rebuilding", "error")])
-        out = M.sample(cfg, state, {"md": {"md3": md()}}, T0 + dt.timedelta(hours=9))
-        self.assertIn(("clear", "md:md3:state", "Array md3 has recovered"), out)
 
 
 class State(unittest.TestCase):

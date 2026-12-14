@@ -49,14 +49,24 @@
      ],
      "default": "text",
      "essential": true,
-     "help": "How alerts are sent. text is a plain body, which ntfy and most receivers take."
+     "help": "How alerts are sent. text is a plain body, which ntfy and most receivers take. discord sends each alert as a colored embed."
     },
     {
-     "key": "NOTIFY_SUCCESS",
-     "type": "bool",
-     "label": "Notify on success",
-     "default": "no",
-     "help": "Also send a message when things go well, such as a passed SMART test. UniFi already shows those."
+     "key": "SEND_ALERTS",
+     "type": "checklist",
+     "label": "Send alerts for",
+     "options": [
+      {"value": "prefail", "label": "Pre-fail: replace the drive now"},
+      {"value": "risk", "label": "At risk: order a replacement"},
+      {"value": "watch", "label": "Watch: first signs of trouble"},
+      {"value": "tests", "label": "failed or stopped SMART tests"},
+      {"value": "data", "label": "damaged files and data errors"},
+      {"value": "tools", "label": "better-unas needs attention"},
+      {"value": "news", "label": "good news and finished jobs"}
+     ],
+     "default": "prefail,risk",
+     "essential": true,
+     "help": "Which alerts go to the webhook. The rest are never sent; they only show in the Alerts tab and the system log. None ticked: nothing is sent."
     },
     {
      "key": "ALERT_REPEAT_HOURS",
@@ -73,7 +83,7 @@
      "label": "Heartbeat URL",
      "default": "",
      "secret": true,
-     "help": "Pinged each time a tool's scheduled check ends without errors, so a monitor such as healthchecks.io notices when the pings stop. A tool with its own heartbeat URL pings that instead."
+     "help": "Pinged each time a tool's scheduled check ends without errors, so a monitor such as healthchecks.io notices when the pings stop."
     },
     {
      "key": "HEARTBEAT_FAIL_URL",
@@ -81,7 +91,7 @@
      "label": "Heartbeat URL on failure",
      "default": "",
      "secret": true,
-     "help": "Optional: pinged instead of the heartbeat when a tool's scheduled check ends with errors."
+     "help": "Optional: pinged instead of the heartbeat when a tool can't do its job, or has an open error of a kind picked under Send alerts for."
     }
    ]
   }

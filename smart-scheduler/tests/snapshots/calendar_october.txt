@@ -2,7 +2,7 @@
 │    1 Home     │  2 Calendar   │   3 Drives    │   4 Alerts    │  5 Settings  │
 └──────────────────────────────────────────────────────────────────────────────┘
 
- ‹ October 2026 ›                               planned through Sun 21 Feb 2027
+ ‹ October 2026 ›                               planned through Sat 22 May 2027
  ┌─ Mon ────┬─ Tue ────┬─ Wed ────┬─ Thu ────┬─ Fri ────┬─ Sat ────┬─ Sun ────┐
  │          │          │          │  1       │  2       │  3       │  4       │
  │          │          │          │          │          │          │          │

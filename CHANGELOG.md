@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+Fewer features and fewer messages.
+
+- **Choose which alerts are sent** (Settings › Notifications, "Send alerts
+  for"). Pre-fail and At risk are on by default: a drive to replace now or
+  soon. Watch, failed SMART tests, damaged files and data errors, better-unas
+  problems and good news are off until ticked, also on an existing install.
+  Everything still shows in the Alerts tab and the log. This replaces Notify
+  on success.
+- Discord alerts are embeds, colored by how serious they are, with a field per
+  fact.
+- The heartbeat reports a failure for problems with better-unas itself and for
+  the kinds of alert that are ticked.
+- smart-scheduler: drives are tested every 180 days by default, not 90. An
+  existing install keeps the interval in its config.
+- Removed, and ignored if still in a config:
+  - snoozing a single drive. Snoozing a day, maintenance windows and excluding
+    a drive stay. Drive snoozes still set end with this update.
+  - the shorter intervals for old drives and drives with warning signs. A
+    count that rises still makes a drive due at once, and a drive can still be
+    given its own interval.
+  - the upload speed and default length of a UniFi backup. One without history
+    is taken to last 4 hours.
+  - health-monitor's array state alerts. UniFi sends its own.
+  - each tool's own heartbeat URLs. They all ping the shared ones.
+
 - smart-scheduler: tests carry on when UniFi marks a pool "at risk" over one
   drive, as long as the kernel reports every data array complete and idle.
   Until now this blocked every test, including the flagged drive's own.
@@ -15,14 +40,6 @@
   doesn't count. Selective tests are listed as well.
 - smart-scheduler: a cancelled test shows as stopped, not failed, and its
   alert says so. It is still retried after 7 days.
-- smart-scheduler: when health-monitor finds sectors that can't be read, the
-  area around them is tested at the next hourly check with nothing else
-  running. On by default ("Test around new read errors"). It only reads.
-  health-monitor sends the result, says what can repair a sector that still
-  fails, and has the area tested once more after that.
-- smart-scheduler: two more tests to start by hand, on the Drive page and with
-  `run-now`: `around-errors`, and `outside-scrubs` for the parts of a drive
-  that UniFi's scrubs don't read.
 - health-monitor: one verdict per drive (Watch, At risk or Pre-fail) replaces
   the separate SMART counter alerts. Each message says what was found, the
   drive's and the array's health, what was running at the time, and what

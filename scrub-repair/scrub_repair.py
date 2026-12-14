@@ -257,13 +257,13 @@ def detect_damage(cfg, state, alerts, t, dry, records=None, boot=None, mounts=No
         if r["how"] == "metadata":
             alerts.raise_(f"metadata:{r['dev']}",
                           f"btrfs metadata damage on {r['dev']}: {r['text']}. scrub-repair can't restore metadata; "
-                          "check the volume in UniFi Drive and your backups.", "error")
+                          "check the volume in UniFi Drive and your backups.", kind="data")
             continue
         if m is None:
             out["unresolved"] += 1
             alerts.raise_(f"inode:{r['root']}:{r['ino']}",
                           f"A damaged block on {r['dev']} (subvolume {r['root']}, inode {r['ino']}) is on no mounted "
-                          "btrfs volume.", "warning")
+                          "btrfs volume.", "warning", "data")
             continue
         if m["mount"] not in maps:
             maps[m["mount"]] = subvolume_map(m)
@@ -274,7 +274,7 @@ def detect_damage(cfg, state, alerts, t, dry, records=None, boot=None, mounts=No
             key = f"{r['root']}:{r['ino']}"
             alerts.raise_(f"inode:{key}",
                           f"A damaged block (subvolume {r['root']}, inode {r['ino']}, found by a {r['how']}) "
-                          f"couldn't be matched to a file: {why}.", "warning")
+                          f"couldn't be matched to a file: {why}.", "warning", "data")
             seen = state.setdefault("seen_inodes", [])
             if key not in seen:
                 seen.append(key)
@@ -324,21 +324,21 @@ def file_alert(alerts, cfg, rec):
     elif s == "snapshot":
         alerts.raise_(key, f"Damaged file in a snapshot: {path}. Snapshots are read-only and share blocks with the "
                            "live file, so it can't be restored there; the live file is checked when it's read.",
-                      "warning")
+                      "warning", "data")
     elif s == "staged":
         weak = "" if (rec.get("check") or {}).get("compared") else " (no block of the damaged file could be read to compare)"
         alerts.raise_(key, f"Damaged file: {path}. A verified copy from {rec['copy']['label']} is staged{weak}; "
-                           "restore it in the Damaged files screen or with `better-unas scrub-repair restore`.")
+                           "restore it in the Damaged files screen or with `better-unas scrub-repair restore`.", kind="data")
     elif s == "no copy":
         where = "; ".join(rec.get("looked") or []) or "no copy anywhere it looked"
         alerts.raise_(key, f"Damaged file: {path}. No good copy found ({where}). Retrying daily, and after the next "
-                           "backup run or a change to the folder sources.")
+                           "backup run or a change to the folder sources.", kind="data")
     elif s == "error":
-        alerts.raise_(key, f"Damaged file: {path}. {rec.get('error') or 'Restoring it failed'}.")
+        alerts.raise_(key, f"Damaged file: {path}. {rec.get('error') or 'Restoring it failed'}.", kind="data")
     else:
         hint = ("Find a copy in the Damaged files screen or with `better-unas scrub-repair find`."
                 if cfg["MODE"] == "alert" else "Looking for a good copy.")
-        alerts.raise_(key, f"Damaged file: {path} (found by a {rec['how']}). {hint}")
+        alerts.raise_(key, f"Damaged file: {path} (found by a {rec['how']}). {hint}", kind="data")
 
 
 # --------------------------------------------------------------------------- the scrub

@@ -55,7 +55,7 @@ class SettingsScreenTests(CalendarFixture, unittest.TestCase):
         text = self.app.press("p")
         self.assertSnapshot("settings_preview", text)
         self.assertIn("Calendar preview (unsaved settings)", text)
-        self.assertEqual(self.tonight(), ["SERIAL6", "SERIAL4"])   # planned with the edits
+        self.assertEqual(self.tonight(), ["SERIAL6", "SERIAL3"])   # planned with the edits
         self.assertEqual(self.config(), EXAMPLE)                    # nothing written
         text = self.app.press("esc")
         self.assertIn("2 unsaved change(s)", text)
@@ -64,20 +64,6 @@ class SettingsScreenTests(CalendarFixture, unittest.TestCase):
         self.assertEqual(self.config(), EXAMPLE.replace("MAX_CONCURRENT=1", "MAX_CONCURRENT=2")
                          .replace("MAX_STARTS_PER_NIGHT=1", "MAX_STARTS_PER_NIGHT=2"))
         self.assertEqual(self.ctx.config()["MAX_STARTS_PER_NIGHT"], 2)
-
-    def test_cross_field_rule_blocks_save_and_preview(self):
-        self.write_config(EXAMPLE)
-        self.open_settings()
-        text = self.set("WARN_INTERVAL_DAYS", "120")
-        self.assertIn("! should be at most the healthy interval (90 d", text)
-        text = self.app.press("p")
-        self.assertIn("Fix Drive with warning signs first: should be at most the healthy", text)
-        self.assertNotIn("Calendar preview", text)
-        text = self.app.press("s")
-        self.assertIn("Not saved:", text)
-        self.assertEqual(self.config(), EXAMPLE)
-        self.set("INTERVAL_DAYS", "120")          # fixing the other field clears it
-        self.assertIn("Saved 2 setting(s)", self.app.press("s"))
 
 
 if __name__ == "__main__":

@@ -3,13 +3,13 @@
 └──────────────────────────────────────────────────────────── smart-scheduler ─┘
 
          Drive Model            Temp Last test         Next test         Every
-   ◇         1 ST4000VN006-3C…  41°C never             ○ Thu 26 Nov        90d
- › ◇         2 ST4000VN006-3C…  42°C never             ○ Fri 27 Nov        90d
-   ◇         3 WDC WD40EFRX-6…  38°C never             ○ Sat 28 Nov        90d
-   ◇        ┌─ Confirm ───────────────────────────────────────────┐        60d
-   ◇        │                                                     │        60d
-   ! ◇      │ Start an extended test on Drive 2 (SERIAL2) anyway? │        30d
-   ◇        │                                                     │        60d
+   ◇         1 ST4000VN006-3C…  41°C never             ○ Mon 23 Nov       180d
+ › ◇         2 ST4000VN006-3C…  42°C never             ○ Tue 24 Nov       180d
+   ◇         3 WDC WD40EFRX-6…  38°C never             ○ Wed 25 Nov       180d
+   ◇        ┌─ Confirm ───────────────────────────────────────────┐       180d
+   ◇        │                                                     │       180d
+   ! ◇      │ Start an extended test on Drive 2 (SERIAL2) anyway? │       180d
+   ◇        │                                                     │       180d
             │ These checks fail:                                  │
             │ can override  drive busy (160128 KB/s)              │
             │ can override  would overlap pool 2's data scrub     │
@@ -20,7 +20,7 @@
 
 
  ┌─ Drive 2 · ST4000VN006-3CW104 · SERIAL2 ───────────────────────────────────┐
- │ ○ Next test Fri 27 Nov 00:00 · baseline · every 90 days                    │
+ │ ○ Next test Tue 24 Nov 00:00 · baseline · every 180 days                   │
  └────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │  y yes  n no  Enter pick  Esc no                                  ←→ choose  │

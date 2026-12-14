@@ -257,8 +257,8 @@ class Schema(unittest.TestCase):
         # (covered in Values) has an example.
         self.assertEqual({f["type"] for f in P.fields(schema) + P.fields(core)}, set(P.TYPE_ATTRS) - {"int_list"})
         self.assertEqual([f["key"] for f in P.essential_fields(schema)],
-                         ["INTERVAL_DAYS", "WARN_INTERVAL_DAYS", "OLD_INTERVAL_DAYS", "START_WINDOW"])
-        self.assertEqual([f["key"] for f in P.essential_fields(core)], ["WEBHOOK_URL", "WEBHOOK_FORMAT"])
+                         ["INTERVAL_DAYS", "START_WINDOW"])
+        self.assertEqual([f["key"] for f in P.essential_fields(core)], ["WEBHOOK_URL", "WEBHOOK_FORMAT", "SEND_ALERTS"])
         self.assertFalse(set(P.field_map(schema)) & set(P.SHARED_KEYS))     # shared keys live in the core
 
     def test_check_example_reports_drift(self):

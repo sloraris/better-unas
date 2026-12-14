@@ -30,44 +30,13 @@
         {
           "key": "INTERVAL_DAYS",
           "type": "int",
-          "label": "Healthy drive",
+          "label": "Test every",
           "unit": "days",
           "min": 1,
           "max": 3650,
-          "default": "90",
+          "default": "180",
           "essential": true,
-          "help": "Days between tests on a healthy drive."
-        },
-        {
-          "key": "WARN_INTERVAL_DAYS",
-          "type": "int",
-          "label": "Drive with warning signs",
-          "unit": "days",
-          "min": 1,
-          "max": 3650,
-          "default": "30",
-          "essential": true,
-          "help": "Days between tests on a drive with warning signs: a watched count that rose and has had no clean test since, a UniFi risk reason, or a UniFi state other than optimal."
-        },
-        {
-          "key": "OLD_INTERVAL_DAYS",
-          "type": "int",
-          "label": "Old drive",
-          "unit": "days",
-          "min": 1,
-          "max": 3650,
-          "default": "60",
-          "essential": true,
-          "help": "Days between tests on a drive older than the old-drive age below."
-        },
-        {
-          "key": "OLD_DRIVE_HOURS",
-          "type": "int",
-          "label": "Old-drive age",
-          "unit": "power-on hours",
-          "min": 0,
-          "default": "43800",
-          "help": "Power-on hours after which a drive counts as old and gets the old-drive interval. 43800 h is about 5 years."
+          "help": "Days between tests. A drive whose error counts rise is tested right away, whatever this says."
         },
         {
           "key": "RETRY_FAILED_DAYS",
@@ -96,13 +65,6 @@
           "max": 255,
           "default": "5,187,197,198",
           "help": "SMART attributes to watch. A rise since the last test makes that drive due at once; a count that stays the same is ignored."
-        },
-        {
-          "key": "TEST_FAILED_SECTORS",
-          "type": "bool",
-          "label": "Test around new read errors",
-          "default": "yes",
-          "help": "When health-monitor finds sectors that can't be read, test the area around them once, at the next hourly check with nothing else running. It only reads, and usually takes under a minute. Needs health-monitor."
         },
         {
           "key": "INTERVAL_OVERRIDES",
@@ -203,48 +165,6 @@
           "max": 168,
           "default": "1",
           "help": "Don't start a test that could still be running this many hours before a task starts, or until this long after its estimated end."
-        },
-        {
-          "key": "BACKUP_DEFAULT_HOURS",
-          "type": "float",
-          "label": "Default backup length",
-          "unit": "hours",
-          "min": 0.1,
-          "max": 168,
-          "default": "4",
-          "help": "How long a task with no run history is assumed to take."
-        },
-        {
-          "key": "BACKUP_UPLOAD_MBPS",
-          "type": "int",
-          "label": "Upload speed",
-          "unit": "Mbit/s",
-          "min": 0,
-          "default": "0",
-          "help": "Upload speed to the backup provider, used with no run history when the task has no bandwidth limit. 0 = unknown."
-        }
-      ]
-    },
-    {
-      "id": "heartbeat",
-      "title": "Heartbeat",
-      "help": "Empty: the shared heartbeat URLs in Notifications are used.",
-      "fields": [
-        {
-          "key": "OWN_HEARTBEAT_URL",
-          "type": "url",
-          "label": "Own heartbeat URL",
-          "default": "",
-          "secret": true,
-          "help": "Pinged after every hourly check that ends without errors, so this tool has its own check (an hourly period) apart from the others."
-        },
-        {
-          "key": "OWN_HEARTBEAT_FAIL_URL",
-          "type": "url",
-          "label": "Own heartbeat URL on failure",
-          "default": "",
-          "secret": true,
-          "help": "Pinged instead when the hourly check ends with errors. Used only with the own heartbeat URL."
         }
       ]
     }

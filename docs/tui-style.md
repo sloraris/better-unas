@@ -25,7 +25,7 @@ Where this came from: the first hardware run showed screens that worked but read
                 │ help for the selected setting, up to three lines        │
 23              └─────────────────────────────────────────────────────────┘
 24  action box  ┌─────────────────────────────────────────────────────────┐
-25              │  [t] test  [z] snooze  [x] exclude          ↑↓ history  │
+25              │  [t] test  [x] exclude                      ↑↓ history  │
 26              └─────────────────────────────────────────────────────────┘
 27  nav bar     Esc back   1-5 tabs                         ? help   q quit
 ```
@@ -82,7 +82,7 @@ This fixes:
 
 1. **Margins.** Every screen draws its body from column 1 to width-2. The settings form currently starts at column 0, and that goes.
 2. **Blocks.** A block is a heading plus rows. Leave one blank line between blocks. Rows inside a block are indented 2 from its heading.
-3. **Key-value rows.** All labels in a block share one width: the longest label plus 3, at least 12. A value can have a second part after it, shown dim: the reason, a unit, a source (`7 days  retry`, `90 days  default`). Numbers are right-aligned within their column.
+3. **Key-value rows.** All labels in a block share one width: the longest label plus 3, at least 12. A value can have a second part after it, shown dim: the reason, a unit, a source (`7 days  retry`, `180 days  default`). Numbers are right-aligned within their column.
 4. **Panels.** When two blocks sit side by side, each gets a box (`canvas.box`) with its heading in the top border. Below 100 columns at most two panels share a row. A panel is never used just to decorate a single block that fills the width.
 5. **Use the height.** If a screen has a growing region (a list, a history, a log), that region takes all the height left after the fixed blocks. Fixed blocks don't get squeezed to make room for empty space at the bottom. Detail screens put their summary blocks at the top and the growing region below them, filling down to the action bar.
 6. **Tables.** Column headers are labels (dim). One column is flexible and takes the spare width; the others are sized to their content. A status column holds glyph + word, never a word alone.
@@ -163,7 +163,7 @@ The header shows the tool's state and version. The action bar has `[x] uninstall
 
 ### Settings › Notifications
 
-These are core settings, saved in `better-unas.conf`: webhook URL, format, notify on success, alert repeat hours, heartbeat URL, heartbeat fail URL. `[t] send test` sends a test through the webhook and shows the HTTP result as a message. A test is available on every setting that reaches something outside the NAS.
+These are core settings, saved in `better-unas.conf`: webhook URL, format, which alerts are sent, alert repeat hours, heartbeat URL, heartbeat fail URL. `[t] send test` sends a test through the webhook and shows the HTTP result as a message. A test is available on every setting that reaches something outside the NAS.
 
 ## 7. Inputs
 
@@ -209,15 +209,15 @@ A setting's help answers three things, in this order, in at most three short lin
 | Drive › Why | `never tested; first test sets a baseline` | `baseline` |
 | Drive › Last test (never tested) | `none passed yet` | `never` |
 | Drive › Last test (failed) | `none passed yet` | `Thu 12 Nov  ✗ failed` |
-| Drive › Interval | `60 days: 59,052 power-on hours` | `60 days  old drive` |
+| Drive › Interval | `60 days: 59,052 power-on hours` | `180 days  default` |
 | Drive › Why (retry) | `retrying: last test ended failed/failed` | `retry` |
 | Calendar day | `No test: a SMART test is already running` | `! No test tonight: one is already running` |
 | Enabled help | `Set to no to stop: the next run removes the timer and cron line. To turn it back on, set yes and reinstall.` | `The hourly check that starts tests when they're due. Off: saving removes its timer; running tests finish. On: saving puts the timer back.` |
 
 ### smart-scheduler vocabulary
 
-- **Why** (why the next test is when it is): `baseline` (never tested), `retry` (last test failed), `warning signs` (a rise made it due at once), `snoozed`, `excluded`, or the interval that came round: `default interval`, `old-drive interval`, `watch interval`, `drive interval`.
-- **Interval source** (shown after the days, e.g. `30 days  watch`): `default` (INTERVAL_DAYS), `old drive` (OLD_INTERVAL_DAYS), `watch` (WARN_INTERVAL_DAYS, until a test passes with no further rise), `drive` (INTERVAL_OVERRIDES).
+- **Why** (why the next test is when it is): `baseline` (never tested), `retry` (last test failed), `warning signs` (a rise made it due at once), `excluded`, or the interval that came round: `default interval`, `drive interval`.
+- **Interval source** (shown after the days, e.g. `180 days  default`): `default` (INTERVAL_DAYS), `drive` (INTERVAL_OVERRIDES).
 - **No test tonight** reasons start with what blocks it: `one is already running`, `scrub on pool 2 at 02:30`, `overlaps UniFi Cloud Backup (02:00–04:00)`, `outside the start window`, `all drives are up to date`.
 
 ### Glossary
@@ -230,7 +230,7 @@ A setting's help answers three things, in this order, in at most three short lin
 | S197 (a SMART attribute: S plus its id) | attribute 197, ID 197, a bare 197 |
 | update (better-unas to a new version) | upgrade, pull, reinstall |
 | install / uninstall (a tool) | enable / disable |
-| snooze (skip a drive until a date; keep routine and scheduled jobs off a day) | pause, mute |
+| snooze (keep routine and scheduled jobs off a day) | pause, mute |
 | maintenance window (snoozed days, first to last, set with `m`) | outage, blackout, freeze |
 
 ## 9. Contract changes this needs
@@ -239,7 +239,7 @@ These go into [plugin-contract.md](plugin-contract.md) when they're built:
 
 1. **Summary items (built, plugin-contract.md `summary`):** an item's `tab` (or a new `target`, which can name a tab plus a screen argument such as a drive) is set only when it differs from the card's default. The core makes only those items stops.
 2. **Schema `on_change` (built):** `"install"` makes the core run the tool's installer after a save that changed this field. The confirm says so.
-3. **Notifications move to the core (built, plugin-contract.md "Shared settings"):** `WEBHOOK_URL`, `WEBHOOK_FORMAT`, `NOTIFY_SUCCESS`, `ALERT_REPEAT_HOURS`, `HEARTBEAT_URL` and `HEARTBEAT_FAIL_URL` go in `better-unas.conf`. Tools read those keys from `<home>/better-unas.conf`, a plain key=value file, with their own config as a fallback (now through `core/lib/config.py`). The update moves smart-scheduler's existing values across, once.
+3. **Notifications move to the core (built, plugin-contract.md "Shared settings"):** `WEBHOOK_URL`, `WEBHOOK_FORMAT`, `SEND_ALERTS`, `ALERT_REPEAT_HOURS`, `HEARTBEAT_URL` and `HEARTBEAT_FAIL_URL` go in `better-unas.conf`. Tools read those keys from `<home>/better-unas.conf`, a plain key=value file, with their own config as a fallback (now through `core/lib/config.py`). The update moves smart-scheduler's existing values across, once.
 4. **Roles, not tones:** widgets take a role (section 3) where they now take a tone. Plugins keep passing tones for status, and the core maps those to status roles.
 
 ## 10. Screens, redrawn
@@ -275,22 +275,22 @@ The mockups below show layout only. Tones and chips are described under each one
 ```
  Drives ─────────────────────────────────────────────────────── smart-scheduler
   Drive Model             Temp   Last test        Next test       Every
- ›  1   ST4000VN006       41°C   ▶ running 80%    Sun 21 Feb        90d
-    2   ST4000VN006       42°C   never            ! due now         90d
-    3   ST4000VN006       38°C   ✓ Tue 03 Nov     Tue 02 Feb        90d
-    4   WD4002FYYZ        48°C   ✗ Thu 12 Nov     ○ Tue 24 Nov      60d
-    5   WD4002FYYZ        48°C   ✓ Tue 20 Oct     Sun 20 Dec        60d
-    6   ST4000VN006       48°C   never            ○ Mon 23 Nov      30d
-    7   ST4000VN006       45°C   never            ○ Wed 25 Nov      60d
+ ›  1   ST4000VN006       41°C   ▶ running 80%    Sat 22 May       180d
+    2   ST4000VN006       42°C   never            ! due now        180d
+    3   ST4000VN006       38°C   ✓ Tue 03 Nov     Sun 02 May       180d
+    4   WD4002FYYZ        48°C   ✗ Thu 12 Nov     ○ Tue 24 Nov     180d
+    5   WD4002FYYZ        48°C   ✓ Tue 20 Oct     Sun 18 Apr       180d
+    6   ST4000VN006       48°C   never            ○ Mon 23 Nov     180d
+    7   ST4000VN006       45°C   never            ○ Wed 25 Nov     180d
 
 
 
 
 
  ┌ Drive 1 · ST4000VN006-3CW104 · SERIAL1 ─────────────────────────────────────┐
- │ ▶ Extended test running, 80%, started Sun 00:10. Next after it: Sun 21 Feb. │
+ │ ▶ Extended test running, 80%, started Sun 00:10. Next after it: Sat 22 May. │
  └─────────────────────────────────────────────────────────────────────────────┘
- [Enter] open  [t] test  [z] snooze  [x] exclude  [i] interval        ↑↓ move
+ [Enter] open  [t] test  [x] exclude  [i] interval                    ↑↓ move
 ```
 
 - The Status column is gone: its meaning now sits as glyphs in Last test and Next test. The serial moves to the selection panel.
@@ -306,9 +306,9 @@ The mockups below show layout only. Tones and chips are described under each one
  │ Last test   Thu 12 Nov  ✗ failed   │  │ Temperature                   48°C  │
  │ Next test   Tue 24 Nov  ○ planned  │  │ Power-on             59,052 h  6.7y │
  │ Why         retry                  │  │                                     │
- │ Interval    60 days  old drive      │  │ Reallocated sectors         0   S5  │
- │ Snoozed     no                     │  │ Uncorrectable errors        0 S187  │
- │ Excluded    no                     │  │ Pending sectors             0 S197  │
+ │ Interval    180 days  default      │  │ Reallocated sectors         0   S5  │
+ │ Excluded    no                     │  │ Uncorrectable errors        0 S187  │
+ │                                    │  │ Pending sectors             0 S197  │
  │                                    │  │ Offline uncorrectable       0 S198  │
  │                                    │  │ Interface CRC errors        0 S199  │
  └────────────────────────────────────┘  └─────────────────────────────────────┘
@@ -320,7 +320,7 @@ The mockups below show layout only. Tones and chips are described under each one
 
 
 
- [t] test  [z] snooze  [x] exclude  [i] interval                  ↑↓ history
+ [t] test  [x] exclude  [i] interval                              ↑↓ history
 ```
 
 - Attribute ids are dim and come after the value, so the first number your eye lands on is the count. A count that rose since the last test is shown strong and bad, with a dim `↑2` after it.
@@ -331,7 +331,7 @@ The mockups below show layout only. Tones and chips are described under each one
 The Calendar is the core's (docs/plugin-contract.md §4, `calendar(ctx)`): one month drawn from every tool that has the hook.
 
 ```
- ‹ November 2026 ›                              planned through Sun 21 Feb 2027
+ ‹ November 2026 ›                              planned through Sat 22 May 2027
  ┌─ Mon ────┬─ Tue ────┬─ Wed ────┬─ Thu ────┬─ Fri ────┬─ Sat ────┬─ Sun ────┐
  │          │          │          │          │          │          │  1       │
  │          │          │          │          │          │          │          │
@@ -357,7 +357,7 @@ The Calendar is the core's (docs/plugin-contract.md §4, `calendar(ctx)`): one m
 - Each cell's first line has the day number, then its marks (scrub and backup glyphs) in their status tone. The second line holds chips: a glyph plus a short label (a drive's slot), in the status tone, as many as fit, then `+2`. Past chips are dim, except a failure.
 - Today: the day number is reversed, and `today` follows it when the cell has room. The selected day gets heavy side bars (`┃`, `#` in ASCII).
 - A six-week month fills the 20-row body. A shorter month leaves rows under the grid for the selected day: the date as a heading, then status rows and `!` reasons, as many as fit, then `N more: Enter for day details`.
-- Day details (Enter): headed sections from each tool (smart-scheduler's are Planned, Test history, No test this night, Scrubs and backups, Snoozed drives) with status rows and `↳` notes, then any Problems; long rows wrap.
+- Day details (Enter): headed sections from each tool (smart-scheduler's are Planned, Test history, No test this night, Scrubs and backups) with status rows and `↳` notes, then any Problems; long rows wrap.
 - A future night with no chips and a reason gets `!` on its chip line. The header's "planned through" date carries the year when it isn't this one, and `! N problems` sits before it when a tool reported any.
 - Wider terminals widen the cells; taller ones give the day panel more rows.
 
@@ -372,10 +372,8 @@ The Calendar is the core's (docs/plugin-contract.md §4, `calendar(ctx)`): one m
    UniFi OS account            console owner
 
  How often each drive gets an extended test
-   Healthy drive               90 days
-   Drive with warning signs    30 days
-   Old drive                   60 days
-   Old-drive age               43,800 power-on hours  ≈ 5 years
+   Test every                  180 days
+   Retry after a failure       7 days
  ──────────────────────────────────────────────────────────────────────────────
  The hourly check that starts tests when they're due. Off: saving removes its
  timer; running tests finish. On: saving puts the timer back.

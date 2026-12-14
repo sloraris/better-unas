@@ -27,17 +27,15 @@ or moved drives are handled automatically.
 | Drive | Next extended test |
 |---|---|
 | No extended test on record | Now (baseline) |
-| Healthy | 90 days after the last good one |
-| Older than ~5 years of power-on time | 60 days |
-| A watched attribute (S5/S187/S197/S198) rose since its last test | Next eligible night, then 30 days until a test passes with no further rise |
-| A UniFi risk reason, or a state other than optimal | 30 days |
-| Last test failed, was stopped or was too short | 7 days later, and you get an alert |
+| Last test passed | 180 days later (`INTERVAL_DAYS`) |
+| A watched attribute (S5/S187/S197/S198) rose since its last test | As soon as nothing is in the way |
+| Last test failed, was stopped or was too short | 7 days later |
 
-A count that stays where it is doesn't shorten anything: a drive with 14
+A count that stays where it is changes nothing: a drive with 14
 offline-uncorrectable sectors that keeps passing its tests is on its normal
-interval. Only a rise counts. The test that follows a rise is the check: if
-it passes and the counts didn't rise while it ran, the drive goes back to its
-normal interval; if they rose again, it stays on 30 days.
+interval. Only a rise counts. If the counts rise again while the test runs,
+the drive is due again. When several drives are due, one with a rise or a
+UniFi warning goes first.
 
 The most urgent due drive gets a test only when all of these hold:
 
@@ -60,7 +58,7 @@ comes from `planner.py`, the same code the hourly run uses to decide whether to
 start a test, so the two always agree as long as nothing on the NAS changes.
 
 A long test that passes in under half the drive's own estimate can't have read
-the whole drive. It doesn't count: it sends a warning, and the drive is
+the whole drive. It doesn't count: it raises a warning, and the drive is
 retried after `RETRY_FAILED_DAYS`, like a failed test.
 
 Tests started outside UniFi Drive (with `smartctl` or another tool) come from
@@ -71,21 +69,6 @@ one that fails is reported and retried. One that was stopped or too short is
 marked and changes nothing. Selective tests (`smartctl -t select`) are listed
 too, and don't affect the schedule: the log doesn't say which part of the
 drive they read.
-
-### Tests around read errors
-
-When health-monitor finds sectors a drive couldn't read, the next hourly run
-tests just the area around them, about 1 GiB on each side. That usually takes
-seconds, so it doesn't wait for the night. It does wait at least 15 minutes
-after the error, and until no test, scrub, array check or backup is running or
-about to start. It never stops another test. If a full test starts in the same
-run, that one covers the area instead.
-
-health-monitor reports the result and asks for one more test after a scrub or
-array check that may have repaired the area. A test only reads: a bad sector is
-repaired when the array rewrites it. These tests use `smartctl`, because UniFi
-Drive can't test part of a drive, so UniFi doesn't list them. Turn them off
-with `TEST_FAILED_SECTORS=no`; `MAX_STARTS_PER_NIGHT=0` pauses them too.
 
 ### Urgent tests
 
@@ -123,13 +106,8 @@ local copies) are read from Drive's task list every run, and tests are kept
 clear of them the same way as scrubs. Only enabled tasks count; a task's days,
 first run time and repeat interval give its upcoming runs.
 
-How long a run takes is estimated from, in order:
-
-1. the longest of its last 10 successful or partial runs;
-2. without history, the source size over the task's bandwidth limit or
-   `BACKUP_UPLOAD_MBPS` (not used yet: Drive's tables don't give a source size
-   we can rely on yet; see [#5](https://github.com/sloraris/better-unas/issues/5));
-3. otherwise `BACKUP_DEFAULT_HOURS` (4 h).
+A run is taken to last as long as the longest of its last 10 successful or
+partial runs, or 4 hours if it has no history.
 
 A test may not start if it could still be running `BACKUP_MARGIN_HOURS` (1 h)
 before a task starts, or before that margin has passed after its estimated end.
@@ -142,28 +120,14 @@ usernames and addresses stored next to them are never selected. If Drive's
 tables change shape, you get a warning and tests carry on without avoiding
 backups until it is fixed.
 
-### Snoozing a drive
-
-`snooze <drive|serial> <YYYY-MM-DD>` keeps a drive from starting a test before
-that date (from midnight, NAS time), for example while a replacement is on its
-way. The snooze is kept in `state.json`, not `config`. It ends on its own once
-the date comes, and `unsnooze` removes it early. `status` shows each active
-snooze, and the plan puts that drive on the first night after it. Both commands
-take the same lock as the hourly run, so they never collide with it.
-
 ### Drive actions
 
-`run-now <drive|serial> [quick|extended|around-errors|outside-scrubs]` starts a test straight away (extended
+`run-now <drive|serial> [quick|extended]` starts a test straight away (extended
 unless you say quick), as the same account the hourly run uses. It first lists
 anything in the way. A busy drive, a scrub or UniFi backup the test would run
 into, or being outside `START_WINDOW` stops it unless you add `--override`. A
 test already running on any drive, a degraded or resyncing pool, a drive that
 can't run SMART tests, or Drive refusing the account always stops it.
-
-`around-errors` tests the area around the failed sectors health-monitor knows
-of. `outside-scrubs` tests what UniFi's scrubs don't read: the system and swap
-partitions, and the ends of the drive. On the Drive page they are `t` then `a`
-or `s`.
 
 `exclude` / `include <drive|serial>` add or remove a drive in `EXCLUDE_SERIALS`,
 and `interval <drive|serial> <days|default>` sets or clears its entry in
@@ -194,7 +158,7 @@ screens read the NAS live and plan with the same code as the hourly run.
 Every action takes the run lock, and with `--dry-run` nothing changes.
 
 - **Home:** a card with tests running, the next planned test, the last
-  result, the next scrub, and snoozed drives. Enter on the card opens the
+  result and the next scrub. Enter on the card opens the
   Calendar; the running test and the last result open that drive.
 - **Calendar:** the core's month grid, filled from this tool's calendar
   hook (`calendar_data.py`). Each night shows the drive(s) tested or
@@ -210,13 +174,12 @@ Every action takes the run lock, and with `--dry-run` nothing changes.
   its last test failed or its history can't be read, `▲` UniFi flags the
   drive itself (a risk reason or a state other than optimal), `!` a watched
   SMART count rose with no clean test since, `◇` no extended test has passed
-  yet (the next sets the baseline), `z` snoozed, `–` excluded. With
+  yet (the next sets the baseline), `–` excluded. With
   the selected drive's serial and where it stands in a panel below. Enter
   opens one drive: a Schedule panel (last and next test, why: `baseline`,
-  `retry`, `warning signs`, `snoozed`, `excluded`, or `default interval`,
-  `old-drive interval`, `watch interval`, `drive interval`; the interval in
-  days and its source: `default`, `old drive`, `watch`, `drive`; snooze
-  and exclusion), a Health panel (temperature, power-on hours, attributes
+  `retry`, `warning signs`, `excluded`, `default interval` or
+  `drive interval`; the interval in days and its source: `default` or
+  `drive`; and exclusion), a Health panel (temperature, power-on hours, attributes
   S5/S187/S197/S198/S199 with a rise since the last test marked `↑N`), and
   UniFi's test history with how long each test took.
   ([list](../docs/screens/drives.txt), [drive](../docs/screens/drive.txt))
@@ -224,8 +187,6 @@ Every action takes the run lock, and with `--dry-run` nothing changes.
   - `t` runs a test now (`e` extended, `k` quick). It shows what's in the
     way first; see [Drive actions](#drive-actions) for what can be
     overridden with a second confirm.
-  - `z` snoozes the drive until a date (or a number of days) with a note,
-    `u` removes the snooze.
   - `x` excludes the drive, or includes it again.
   - `i` sets its interval in days; empty goes back to the normal rules.
 - **Settings:** every setting from `settings.json`, in the same groups as
@@ -288,16 +249,24 @@ you from outside. Recovery is then one command: `/persistent/better-unas/smart-s
 ## Alerts
 
 Set the webhook URL and format in Settings › Notifications (`text` for ntfy
-and most receivers, or `json`, `slack`, `discord`). These, `NOTIFY_SUCCESS`,
+and most receivers, or `json`, `slack`, `discord`, which sends embeds). These, `SEND_ALERTS`,
 `ALERT_REPEAT_HOURS` and the heartbeat URLs are shared by every tool and live
 in `/persistent/better-unas/better-unas.conf`; smart-scheduler reads them
 from there, and from its own `config` for any key `better-unas.conf` doesn't
-set. You'll hear about:
+set.
 
-- an extended test that failed, was stopped or was too short to count
-- the API, the account it uses, or required tools going missing
-- triggers it restored, and firmware updates it noticed
-- problems clearing (a "Resolved:" message)
+By default nothing from smart-scheduler is sent. Tick a kind under **Send
+alerts for** to get it:
+
+- **failed or stopped SMART tests:** an extended test that failed, was stopped
+  or was too short to count
+- **better-unas needs attention:** the API, the account it uses, the timer or
+  required tools going missing
+- **good news and finished jobs:** passed tests, triggers it restored and
+  firmware updates it noticed
+
+The rest only shows in the Alerts tab and the log. An alert that was sent gets
+a message when it clears.
 
 Alerts are deduplicated: a problem that persists repeats every 72 hours
 (`ALERT_REPEAT_HOURS`), not every hour. If the webhook can't be reached, messages are kept and sent once it
@@ -312,8 +281,6 @@ better-unas smart-scheduler status            # per-drive schedule and reasons, 
 better-unas smart-scheduler run --dry-run     # what a run would do right now, changing nothing
 better-unas smart-scheduler check             # self-check only
 better-unas smart-scheduler heal              # restore triggers now
-better-unas smart-scheduler snooze 3 2026-12-15 --note "waiting for a spare"
-better-unas smart-scheduler unsnooze 3        # drive number or serial
 better-unas smart-scheduler run-now 3 quick   # add --override past a busy drive, scrub, backup or window
 better-unas smart-scheduler exclude 3         # include 3 undoes it
 better-unas smart-scheduler interval 3 30     # interval 3 default undoes it

@@ -3,33 +3,27 @@
 A list of the SMART-capable drives, and Enter on one for its details:
 
   - schedule: last passed extended test, next planned test, interval and why,
-    snooze and exclusion
+    and exclusion
   - key SMART values: temperature, power-on hours and attributes S5, S187, S197,
     S198 and S199, with a rise since the last test marked
   - UniFi Drive's test history, plus tests only the drive's own log has
 
 Actions, on the list and in the details:
 
-  t  run a test now (then e extended, k quick, a around failed sectors, s the areas
-     scrubs don't read). check_run_now's checks are
+  t  run a test now (then e extended / k quick). check_run_now's checks are
      shown first; blocking ones stop it, overridable ones need a second confirm
-  z  snooze ("not before <date>"), u  remove the snooze
   x  exclude the drive, or include it again
   i  set the drive's interval (empty: the normal rules)
 
-Everything goes through actions.py and smart_scheduler's snooze code; this
-file has no rules of its own. With ctx.dry_run nothing changes and the
-message says what would have happened.
+Everything goes through actions.py; this file has no rules of its own. With
+ctx.dry_run nothing changes and the message says what would have happened.
 
 Loaded by plugin.py, which hands it `env()` returning (ss, actions, calendar
 module). It imports nothing from the tool or the core itself. Standard library only.
 """
 
 import contextlib
-import copy
 import datetime as dt
-
-DAY = dt.timedelta(days=1)
 
 # The SMART attributes the details show, with short names.
 ATTRS = [(5, "Reallocated sectors"), (187, "Uncorrectable errors"), (197, "Pending sectors"),
@@ -68,11 +62,10 @@ def gather(env, ctx):
                     since[x["serial"]] = x["start"]
             elif x.get("counts", True):
                 done[x["serial"]] = {"at": x["end"] or x["start"], "outcome": x["outcome"]}
-    snoozes = {z["serial"]: z for z in data["snoozes"]}
     drives = []
     for d in sorted(data["drives"], key=lambda d: _slot_key(d["slot"])):
         disk = disks.get(d["serial"], {})
-        drives.append(dict(d, disk=disk, next=nxt.get(d["serial"]), snooze=snoozes.get(d["serial"]),
+        drives.append(dict(d, disk=disk, next=nxt.get(d["serial"]),
                            override=cfg.overrides.get(d["serial"]),
                            last_done=done.get(d["serial"]), running_since=since.get(d["serial"]),
                            last_failed=(done.get(d["serial"]) or {}).get("outcome") == "failed",
@@ -182,7 +175,6 @@ def markers(d):
                      other than optimal)
         warning   !  a watched SMART count rose and no clean test followed
         baseline  ◇  no extended test has passed yet: the next sets the baseline
-        snoozed   z  snoozed until a date
         excluded  –  excluded in config
     """
     if d.get("excluded"):
@@ -196,8 +188,6 @@ def markers(d):
         out.append("warning")
     if not d.get("error") and not d.get("last"):
         out.append("baseline")
-    if d.get("snooze"):
-        out.append("snoozed")
     return out[:MAX_MARKERS]
 
 
@@ -207,8 +197,6 @@ def why(d):
         return "excluded"
     if d.get("error"):
         return "unknown"
-    if d.get("snooze"):
-        return "snoozed"
     return d.get("cause") or "default interval"
 
 
@@ -227,9 +215,7 @@ def state(d, today):
         return "warning", "last test too short"
     if d.get("last_stopped"):
         return "warning", "last test stopped"
-    if d.get("snooze"):
-        return None, "snoozed"
-    if d.get("cause") == "warning signs" or d.get("source") == "watch":
+    if d.get("cause") == "warning signs" or d.get("rising") or d.get("risk"):
         return "warning", "warning signs"
     if d.get("due") and d["due"].date() <= today:
         return "warning", "due now"
@@ -260,8 +246,6 @@ def next_cell(d, now):
         return _date(nxt, now)                    # after the running test: nothing to flag
     if nxt:
         return ("status", "planned", _date(nxt, now))
-    if d.get("snooze"):
-        return f"snoozed to {d['snooze']['until']:%d %b}"
     if d.get("due") and d["due"].date() <= now.date():
         return ("status", "warning", "due now")
     if d.get("due"):
@@ -295,11 +279,6 @@ def panel_line(ss, d, now, mid="·"):
         return "warning", f"Last test stopped {_date(done[0], now)}. Retry: {plan}.", "normal"
     if d.get("last_short") and done:
         return "warning", f"Last test {_date(done[0], now)} ended too soon to count. Retry: {plan}.", "normal"
-    if d.get("snooze"):
-        z = d["snooze"]
-        note = f" ({z['note']})" if z.get("note") else ""
-        later = f"Next test {_date(nxt, now)}." if nxt else "Not in the plan yet."
-        return None, f"Snoozed to {_date(z['until'], now)}{note}. {later}", "normal"
     kind = "planned" if nxt else "warning"
     source = d.get("source", "default")
     every = f"every {d.get('interval')} days" + ("" if source in (why(d), "default") else f" ({source})")
@@ -333,10 +312,6 @@ def schedule_rows(ss, d, now):
         rows.append(("Interval", f"{d['interval']} days", d.get("source")))
     else:
         rows.append(("Interval", ""))
-    z = d.get("snooze")
-    rows.append(("Snoozed", f"until {_date(z['until'], now)}" if z else "no"))
-    if z and z.get("note"):
-        rows.append(("note", z["note"]))
     rows.append(("Excluded", "yes" if d.get("excluded") else "no", "EXCLUDE_SERIALS" if d.get("excluded") else None))
     return rows
 
@@ -400,20 +375,6 @@ def history_rows(ss, history, tz, now=None):
     return rows
 
 
-def parse_snooze(text, today):
-    """'2026-12-01 waiting for a spare' or '7 note' -> (date, note). Raises ValueError."""
-    parts = text.strip().split(None, 1)
-    if not parts:
-        raise ValueError("give a date (YYYY-MM-DD) or a number of days")
-    first, note = parts[0], parts[1] if len(parts) > 1 else ""
-    if first.isdigit() and len(first) <= 4:
-        return today + int(first) * DAY, note
-    try:
-        return dt.date.fromisoformat(first), note
-    except ValueError:
-        raise ValueError(f"not a date: {first!r} (want YYYY-MM-DD or a number of days)")
-
-
 def check_lines(checks):
     return [f"{'can override' if c.overridable else 'BLOCKS':>12}  {c.reason}" for c in checks]
 
@@ -421,7 +382,7 @@ def check_lines(checks):
 # --------------------------------------------------------------------------- actions
 
 class Actions:
-    """Run now, snooze, exclude and set interval for one screen. `reload()`
+    """Run now, exclude and set interval for one screen. `reload()`
     is called after anything that may have changed what the screen shows."""
 
     def __init__(self, ctx, env, reload):
@@ -439,11 +400,8 @@ class Actions:
         if self.prompt:
             return self.prompt[1].keys()
         if self.picking:
-            return [("e", "extended"), ("k", "quick"), ("a", "around errors"), ("s", "outside scrubs"),
-                    ("Esc", "cancel")]
-        out = [("t", "test"), ("z", "snooze"), ("x", "include" if (drive or {}).get("excluded") else "exclude"),
-               ("i", "interval")]
-        return out + ([("u", "unsnooze")] if (drive or {}).get("snooze") else [])
+            return [("e", "extended"), ("k", "quick"), ("Esc", "cancel")]
+        return [("t", "test"), ("x", "include" if (drive or {}).get("excluded") else "exclude"), ("i", "interval")]
 
     def key(self, k, drive):
         """Handle an action key (or input for one in progress). True if used."""
@@ -457,20 +415,13 @@ class Actions:
             return True
         if self.picking:
             d, self.picking = self.picking, None
-            kinds = {"e": "extended", "k": "quick", "a": "around-errors", "s": "outside-scrubs"}
-            if k in kinds:
-                self.run_test(d, kinds[k])
+            if k in ("e", "k"):
+                self.run_test(d, "extended" if k == "e" else "quick")
             return True
-        if drive is None or k not in ("t", "z", "u", "x", "i"):
+        if drive is None or k not in ("t", "x", "i"):
             return False
         if k == "t":
             self.picking = drive
-        elif k == "z":
-            default = (self.ctx.now().date() + 7 * DAY).isoformat()
-            self.ask("Snooze until (YYYY-MM-DD or days, then a note)", default,
-                     lambda text: self.snooze(drive, text))
-        elif k == "u":
-            self.unsnooze(drive)
         elif k == "x":
             self.exclude(drive, not drive.get("excluded"))
         elif k == "i":
@@ -501,7 +452,7 @@ class Actions:
             field.render(c.sub(y, x, 1, max(1, c.width - x - 1)))
         elif self.picking:
             c.fill(y, 0, 1, c.width)
-            c.text(y, 1, f"Test Drive {self.picking['slot']}:  e extended  k quick  a around errors  s outside scrubs",
+            c.text(y, 1, f"Run which test on Drive {self.picking['slot']}?  e extended  k quick  Esc cancel",
                    bold=True)
 
     # ------------------------------------------------------------ helpers
@@ -529,7 +480,7 @@ class Actions:
         checks = ctx.run_slow(lambda: actions.check_run_now(d["slot"], kind, cfg=cfg, t=ctx.now()),
                               "Checking whether a test can start")
         hard, soft = actions.blocking(checks), actions.overridable(checks)
-        what = f"{actions.NAMES[kind]} on {self.label(d)}"
+        what = f"{'an' if kind == 'extended' else 'a'} {kind} test on {self.label(d)}"
         if hard:
             ctx.message(f"Can't start {what}: " + "; ".join(c.reason for c in hard) + ".", "bad")
             ctx.push(ChecksScreen(ctx, f"Can't start {what}", checks))
@@ -553,55 +504,6 @@ class Actions:
             return
         if r.started and not ctx.dry_run:
             self.reload()
-
-    # ------------------------------------------------------------ snooze
-
-    def snooze(self, d, text):
-        ss, _, _ = self.env()
-        ctx = self.ctx
-        t = ctx.now()
-        try:
-            until, note = parse_snooze(text, t.date())
-        except ValueError as e:
-            ctx.message(f"Not snoozed: {e}.", "bad")
-            return
-        try:
-            with self.guarded():
-                state = ss.load_state()
-                z = ss.set_snooze(state if not ctx.dry_run else copy.deepcopy(state), d["serial"], until, note, t)
-                if not ctx.dry_run:
-                    ss.save_state(state, False)
-        except ValueError as e:
-            ctx.message(f"Not snoozed: {e}.", "bad")
-            return
-        what = f"{self.label(d)}: no test before {until:%a %d %b %Y}" + (f" ({z['note']})" if z.get("note") else "")
-        if ctx.dry_run:
-            ctx.message(f"(dry-run) would snooze {what}.")
-            return
-        ctx.message(f"Snoozed {what}.", "good")
-        self.reload()
-
-    def unsnooze(self, d):
-        ss, _, _ = self.env()
-        ctx = self.ctx
-        if not d.get("snooze"):
-            ctx.message(f"{_cap(self.label(d))} isn't snoozed.")
-            return
-        if not ctx.confirm(f"Remove the snooze on {self.label(d)}?",
-                           [f"It is snoozed until {d['snooze']['until']:%a %d %b %Y}. "
-                            "The plan will treat it normally again."]):
-            return
-        if ctx.dry_run:
-            ctx.message(f"(dry-run) would remove the snooze on {self.label(d)}.")
-            return
-        with self.guarded():
-            state = ss.load_state()
-            gone = ss.clear_snooze(state, d["serial"])
-            if gone:
-                ss.save_state(state, False)
-        ctx.message(f"Removed the snooze on {self.label(d)}." if gone else f"{self.label(d)} wasn't snoozed.",
-                    "good" if gone else "normal")
-        self.reload()
 
     # ------------------------------------------------------------ config edits
 

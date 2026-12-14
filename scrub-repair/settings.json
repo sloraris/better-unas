@@ -92,29 +92,6 @@
           "help": "Local time. A scheduled scrub runs only inside it. Urgent and manual scrubs don't wait for it."
         }
       ]
-    },
-    {
-      "id": "heartbeat",
-      "title": "Heartbeat",
-      "help": "Empty: the shared heartbeat URLs in Notifications are used.",
-      "fields": [
-        {
-          "key": "OWN_HEARTBEAT_URL",
-          "type": "url",
-          "label": "Own heartbeat URL",
-          "default": "",
-          "secret": true,
-          "help": "Pinged after every check that ends without errors, so this tool has its own check (a 15-minute period) apart from the others."
-        },
-        {
-          "key": "OWN_HEARTBEAT_FAIL_URL",
-          "type": "url",
-          "label": "Own heartbeat URL on failure",
-          "default": "",
-          "secret": true,
-          "help": "Pinged instead when a check ends with errors (an open damaged file is one). Used only with the own heartbeat URL."
-        }
-      ]
     }
   ]
 }

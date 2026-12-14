@@ -113,11 +113,6 @@ def summary(ctx):
         d, b = scrubs[0]
         items.append({"label": "Next scrub", "value": f"{d:%a %d %b}, {b['short']}", "tone": "normal",
                       "status": "scrub"})
-    if data["snoozes"]:
-        z = data["snoozes"][0]
-        more = f" (+{len(data['snoozes']) - 1})" if len(data["snoozes"]) > 1 else ""
-        items.append({"label": "Snoozed", "value": f"Drive {z['slot']} until {z['until']:%a %d %b}{more}",
-                      "tone": "normal"})
     level = "warn" if data["problems"] or any(x["outcome"] in ("failed", "too short", "stopped") for x in done[-1:]) else "ok"
     return {"state": level, "headline": headline, "items": items[:6]}
 
@@ -130,18 +125,7 @@ def alerts(ctx):
         if not since:
             continue
         out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
-                    "active": True, "since": since, "last": a.get("sent")})
-    return out
-
-
-def validate(values):
-    """Cross-field rules: the shorter intervals shouldn't be longer than the healthy one."""
-    out = {}
-    healthy = values.get("INTERVAL_DAYS")
-    for key in ("WARN_INTERVAL_DAYS", "OLD_INTERVAL_DAYS"):
-        v = values.get(key)
-        if isinstance(v, int) and isinstance(healthy, int) and v > healthy:
-            out[key] = f"should be at most the healthy interval ({healthy} days)"
+                    "active": True, "since": since, "last": a.get("sent") if a.get("told", True) else None})
     return out
 
 
@@ -149,8 +133,8 @@ def validate(values):
 
 def calendar(ctx):
     """The contract's calendar hook (docs/plugin-contract.md §4): drive tests,
-    past and planned, with scrubs, backups and snoozes. The core draws it in
-    the Calendar tab, and `p` on the Settings screen shows it planned with
+    past and planned, with scrubs and backups. The core draws it in the
+    Calendar tab, and `p` on the Settings screen shows it planned with
     the unsaved values (ctx.config() answers with them)."""
     try:
         data = calendar_data.gather(ss, ctx)

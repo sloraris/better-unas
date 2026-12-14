@@ -116,9 +116,10 @@ Logs: `journalctl -t scrub-repair`.
 
 Set them in the app (Settings › scrub-repair) or in `config` (see
 [config.example](config.example)). Webhook and repeat settings are shared by
-every tool, in Settings › Notifications. An open damaged file is an error,
-so with `OWN_HEARTBEAT_URL` set each check pings the failure URL until it's
-resolved.
+every tool, in Settings › Notifications. Damaged files always
+show in the Damaged and Alerts tabs, but they're only sent to the webhook with
+**damaged files and data errors** ticked there. With it ticked, an open damaged
+file also makes each check ping the heartbeat's failure URL until it's resolved.
 
 Turning the tool off removes its timer. A scrub already running carries on;
 stop it with `scrub cancel`.

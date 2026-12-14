@@ -507,7 +507,7 @@ class FormTests(SnapshotMixin, unittest.TestCase):
         self.goto(form, "INTERVAL_DAYS")
         form.key("enter")
         self.assertIs(W.active_editor(), form.current)
-        for k in ("backspace", "backspace", "x", "0"):     # x is filtered out
+        for k in ("backspace", "backspace", "backspace", "x", "0"):     # x is filtered out
             form.key(k)
         self.assertEqual(form.current.text, "0")
         self.assertEqual(form.current.error, "value must be at least 1")
@@ -518,7 +518,7 @@ class FormTests(SnapshotMixin, unittest.TestCase):
         self.assertIsNone(W.active_editor())
         self.assertEqual(form.changed(), {"INTERVAL_DAYS": "45"})
         self.assertEqual(form.values()["INTERVAL_DAYS"], 45)
-        y, _ = self.draw(form).find("Healthy drive")
+        y, _ = self.draw(form).find("Test every")
         self.assertEqual(self.draw(form).row(y)[0], "*")    # changed marker
 
     def test_esc_cancels_an_edit(self):
@@ -694,9 +694,9 @@ class FormTests(SnapshotMixin, unittest.TestCase):
 
     def test_extra_errors_from_validate(self):
         form = self.form()
-        form.set_extra_errors({"WARN_INTERVAL_DAYS": "should be shorter than the healthy interval"})
-        self.assertEqual(form.errors(), {"WARN_INTERVAL_DAYS": "should be shorter than the healthy interval"})
-        self.goto(form, "WARN_INTERVAL_DAYS")
+        form.set_extra_errors({"RETRY_FAILED_DAYS": "should be shorter than the healthy interval"})
+        self.assertEqual(form.errors(), {"RETRY_FAILED_DAYS": "should be shorter than the healthy interval"})
+        self.goto(form, "RETRY_FAILED_DAYS")
         self.assertIn("! should be shorter", self.draw(form).dump())
 
 

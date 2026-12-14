@@ -88,22 +88,20 @@ class SchedulingTests(unittest.TestCase):
                                    "createdAt": "2026-11-21T00:41:58-07:00", "finishedAt": "2026-11-21T00:43:56-07:00"}]
         self.assertIsNone(self.drives()["SERIAL3"]["last"])
 
-    def test_warning_attribute_gives_short_interval_and_goes_first(self):
-        drives = self.drives()
-        self.assertEqual(drives["SERIAL6"]["interval"], 30)
-        first = sorted(drives.values(), key=lambda d: (d["interval"], d["due"]))[0]
+    def test_a_drive_with_a_warning_goes_first(self):
+        first = sorted(self.drives().values(), key=ss.planner.priority)[0]
         self.assertEqual(first["serial"], "SERIAL6")
 
     def test_a_count_that_stays_put_is_not_a_warning(self):
-        # 14 offline-uncorrectable sectors, never risen: an old drive like any other.
+        # 14 offline-uncorrectable sectors, never risen: a drive like any other.
         self.state = {}
         self.alerts = ss.Alerts(self.cfg, self.state, True)
         d = self.drives()["SERIAL6"]
-        self.assertEqual((d["interval"], d["source"]), (60, "old drive"))
+        self.assertEqual((d["interval"], d["source"], d["rising"]), (180, "default", False))
         self.assertEqual(d["cause"], "baseline")
         self.assertNotIn("rose", self.state["drives"]["SERIAL6"])
 
-    def test_a_rise_makes_the_drive_due_and_short_until_a_clean_test(self):
+    def test_a_rise_makes_the_drive_due_until_a_clean_test(self):
         self.addCleanup(setattr, ss, "now", ss.now)
         ss.now = lambda: NIGHT
         passed = ext(61, "successful", "optimal", "2026-11-10T09:00:00-07:00")
@@ -111,7 +109,7 @@ class SchedulingTests(unittest.TestCase):
         self.state = {"drives": {"SERIAL6": {"attrs_at_last_test": {"198": 12}}}}
         self.alerts = ss.Alerts(self.cfg, self.state, True)
         d = self.drives()["SERIAL6"]
-        self.assertEqual((d["cause"], d["source"], d["interval"]), ("warning signs", "watch", 30))
+        self.assertEqual((d["cause"], d["rising"], d["interval"]), ("warning signs", True, 180))
         self.assertTrue(d["reason"].startswith("SMART attribute rose since last test: S198 12->14"))
         self.assertEqual(self.state["drives"]["SERIAL6"]["rose"]["ids"], ["198"])
         # The test it gets starts at 14 and passes with no further rise: back to normal.
@@ -120,31 +118,31 @@ class SchedulingTests(unittest.TestCase):
         self.fake.history["6"] = [ext(62, "successful", "optimal", "2026-11-22T14:00:00-07:00",
                                       "2026-11-22T01:00:00-07:00"), passed]
         d = self.drives()["SERIAL6"]
-        self.assertEqual((d["source"], d["interval"]), ("old drive", 60))
+        self.assertEqual((d["cause"], d["rising"]), ("default interval", False))
         self.assertNotIn("rose", self.state["drives"]["SERIAL6"])
 
-    def test_a_rise_during_the_test_keeps_the_short_interval(self):
+    def test_a_rise_during_the_test_keeps_the_drive_due(self):
         self.state = {"drives": {"SERIAL6": {"attrs_at_last_test": {"198": 13},
                                              "rose": {"at": "2026-11-20T00:00:00-07:00", "ids": ["198"]}}}}
         self.alerts = ss.Alerts(self.cfg, self.state, True)
         self.fake.history["6"] = [ext(62, "successful", "optimal", "2026-11-21T14:00:00-07:00",
                                       "2026-11-21T01:00:00-07:00")]
         d = self.drives()["SERIAL6"]                       # passed, but 13 -> 14 while it ran
-        self.assertEqual((d["source"], d["interval"]), ("watch", 30))
+        self.assertEqual((d["cause"], d["rising"]), ("warning signs", True))
         self.assertIn("rose", self.state["drives"]["SERIAL6"])
 
     def test_a_look_from_the_tui_writes_no_rise(self):
         self.state = {"drives": {"SERIAL6": {"attrs_at_last_test": {"198": 12}}}}
         drives = ss.evaluate_drives(self.cfg, self.fake.storage, "uid", self.state,
                                     ss.Alerts(self.cfg, self.state, True), report=False)
-        self.assertEqual(next(d for d in drives if d["serial"] == "SERIAL6")["source"], "watch")
+        self.assertEqual(next(d for d in drives if d["serial"] == "SERIAL6")["rising"], True)
         self.assertNotIn("rose", self.state["drives"]["SERIAL6"])
 
-    def test_old_healthy_drive_gets_old_interval(self):
+    def test_a_passed_drive_is_due_an_interval_later(self):
         self.fake.history["5"] = [ext(11, "successful", "optimal", "2026-11-01T09:00:00-07:00")]
         d = self.drives()["SERIAL5"]
-        self.assertEqual(d["interval"], 60)
-        self.assertEqual(d["due"].date(), dt.date(2026, 12, 31))
+        self.assertEqual(d["interval"], 180)
+        self.assertEqual(d["due"].date(), dt.date(2027, 4, 30))
 
     def test_attribute_increase_makes_drive_due_now(self):
         self.fake.history["5"] = [ext(11, "successful", "optimal", "2026-11-01T09:00:00-07:00")]
@@ -461,8 +459,8 @@ class AlertTests(unittest.TestCase):
         cfg, state = ss.Config("/nonexistent"), {}
         ss.log = lambda *a, **k: None
         a = ss.Alerts(cfg, state, True)
-        a.raise_("k", "boom")
-        a.raise_("k", "boom")
+        a.raise_("k", "boom", kind="prefail")
+        a.raise_("k", "boom", kind="prefail")
         self.assertEqual(len(a.outbox), 1)
         a.clear("k")
         self.assertEqual(a.outbox[-1]["level"], "resolved")
@@ -483,7 +481,7 @@ class ConfigTests(unittest.TestCase):
             "NOPE: unknown setting"])
         # A bad entry rejects the whole setting (the schema rule), so the default applies.
         self.assertEqual(c.overrides, {})
-        self.assertEqual(c["INTERVAL_DAYS"], 90)
+        self.assertEqual(c["INTERVAL_DAYS"], 180)
         self.assertTrue(ss.in_window(c, NIGHT.replace(hour=23)))
         self.assertEqual(ss.night_key(c, NIGHT.replace(hour=2)), "2026-11-21")
 

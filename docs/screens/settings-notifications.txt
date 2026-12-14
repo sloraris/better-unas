@@ -6,7 +6,7 @@
  Notifications
    Webhook URL                 (none)
    Webhook format              ‹ text ›
-   Notify on success           [ ] no
+   Send alerts for             prefail, risk
    Repeat alerts every         72 hours
    Heartbeat URL               (none)
    Heartbeat URL on failure    (none)

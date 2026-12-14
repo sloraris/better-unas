@@ -8,9 +8,9 @@
  │ Last test   ✗ Thu 12 Nov  failed   │  │ Temperature                   48°C │
  │ Next test   ○ Sun 22 Nov 01:00     │  │ Power-on            59,052 h  6.7y │
  │ Why         retry                  │  │                                    │
- │ Interval    60 days  old drive     │  │ Reallocated sectors  none       S5 │
- │ Snoozed     no                     │  │ Uncorrectable errors none     S187 │
- │ Excluded    no                     │  │ Pending sectors      none     S197 │
+ │ Interval    180 days  default      │  │ Reallocated sectors  none       S5 │
+ │ Excluded    no                     │  │ Uncorrectable errors none     S187 │
+ │                                    │  │ Pending sectors      none     S197 │
  │                                    │  │ Offline uncorrectab… none     S198 │
  │                                    │  │ Interface CRC errors none     S199 │
  └────────────────────────────────────┘  └────────────────────────────────────┘
@@ -23,6 +23,6 @@
 
 
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  t test  z snooze  x exclude  i interval  r refresh              ↑↓ history  │
+│  t test  x exclude  i interval  r refresh                        ↑↓ history  │
 └──────────────────────────────────────────────────────────────────────────────┘
  Esc back  1-5/Tab tabs                                          ? help  q quit

@@ -3,16 +3,16 @@ General
   UniFi OS account            (none)
 
 How often each drive gets an extended test
-  Healthy drive               90 days
-  Drive with warning signs    30 days
-  Old drive                   60 days
-  Old-drive age               ┌─ Per-drive intervals ────────────────────────┐
-  Retry after a failure       │  ZL1                  30 days                │
-  Warning attributes          │  ZL9                  120  days              │
-  Test around new read errors └──────────────────────────────────────────────┘
+  Test every                  180 days
+  Retry after a failure       7 days
+  Warning attributes          S5, S187, S197, S198
   Per-drive intervals         ZL1: 30 days
-  Never test                  (none)
-                                                                               ↓
+  Never test                  ┌─ Per-drive intervals ────────────────────────┐
+                              │  ZL1                  30 days                │
+When tests may start          │  ZL9                  120  days              │
+  Start window                └──────────────────────────────────────────────┘
+  Tests at once               1
+  Starts per night            1                                                ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Intervals for single drives, by serial number.                               │
 │                                                                              │

@@ -22,13 +22,9 @@ finished. On top of monitor.py's, the readings used here are all optional:
     readings["io"], ["boot"]    {serial: sectors moved since boot}, the boot's id
     readings["jobs"]            [{"label", "kind", "drive", "start", "end"}]: the
                                 busy registry's windows
-    readings["area_tests"]      [{"id", "serial", "at", "result", "sector",
-                                "replaced", "what"}]: short tests of part of a
-                                drive that smart-scheduler ran (core/lib/areas.py)
-    readings["area_testing"]    True if smart-scheduler runs the ones asked for
     readings["scheduler"]       True if smart-scheduler is installed and on
 
-Actions are monitor.py's, plus ("info", message) and ("log", serial, entry)
+Actions are monitor.py's, plus ("info", message, serial) and ("log", serial, entry)
 for the drive's timeline.
 
 State it keeps, in state["drives"][serial]:
@@ -43,8 +39,6 @@ State it keeps, in state["drives"][serial]:
         "grown"               {id: sum of its rises}
         "sectors"             failed sectors in the kernel log, in 4 KiB units
         "tested", "clean"     first long test to finish, last one to pass
-        "areas_asked"         short tests asked for around failed sectors:
-                              {"id", "at", "sectors", "retest", "result"}
         "failed"              long tests in a row that found an error
         "verdict", "msg"      what was last sent
 
@@ -132,8 +126,6 @@ def update(cfg, state, readings, changes, scrubs, t):
     for serial, found in signs.items():
         others = sorted((name_of(s, drives[s].get("drive")) for s in troubled if s != serial))
         seen = Seen(cfg, state, readings, serial, rates.get(serial), others, t)
-        seen.scrubbed = {array for array, _, _ in scrubs}
-        _log_area_tests(seen, out)
         _judge(seen, found, out)
         _stall(seen, out)
     for array, action, mismatches in scrubs:
@@ -332,7 +324,6 @@ def _judge(seen, found, out):
             inc["areas"].append(area)
         _log(out, serial, t, "sign", f"Failed {e.get('op', 'request').lower()} of sector {e['sector']}"
                                      + (f" ({area})" if area else ""), context)
-    told = _area_tests(seen, inc, found)
     if found["errors"]:
         inc["errors"] += found["errors"]
         inc["link"] = inc.get("link") or found["link"]
@@ -381,11 +372,10 @@ def _judge(seen, found, out):
         inc["msg"] = verdict_text(seen, found, inc, reason, new)
         _log(out, serial, t, "verdict", first_lines(inc["msg"]), context)
     elif found["unifi"] is not None:
-        out.append(("info", unifi_text(seen, found, inc)))
+        out.append(("info", unifi_text(seen, found, inc), serial))
         _log(out, serial, t, "unifi", "UniFi reports the drive as at risk" if found["unifi"]
              else "UniFi no longer reports the drive as at risk")
 
-    out += [("info", text) for text in told]
     if verdict == WATCH and _clears(inc, t, quiet):
         _close(seen, inc, out)
         return
@@ -393,7 +383,7 @@ def _judge(seen, found, out):
     # shared repeat time has passed.
     out.append(("raise", key, inc["msg"], LEVEL[verdict]))
     if result and verdict == was:
-        out.append(("info", tested_text(seen, inc, result, quiet)))
+        out.append(("info", tested_text(seen, inc, result, quiet), serial))
 
 
 def _only_connection(inc):
@@ -467,93 +457,6 @@ def _adopt_old_alerts(state, smart, t):
                                     "errors": 0, "verdict": None, "msg": ""}
         inc["opened"], inc["last"] = min(inc["opened"], o["opened"]), max(inc["last"], o["last"])
         inc["first"][k], inc["now"][k], inc["grown"][k] = old, new, new - old
-
-
-# ------------------------------------------------------------------ tests of a failed area
-
-AREA_TEXT = {"around errors": "the failed sectors", "around-errors": "the failed sectors",
-             "outside-scrubs": "the areas scrubs don't read"}
-
-
-def _log_area_tests(seen, out):
-    """Put each new result in the timeline, asked for or started by hand."""
-    last = _parse(seen.ds.get("area_at"))
-    for r in seen.readings.get("area_tests") or []:
-        at = _parse(r["at"])
-        if r["serial"] != seen.serial or (last and at <= last):
-            continue
-        what = AREA_TEXT.get(r.get("what"), "part of the drive")
-        end = {"passed": "passed", "stopped": "stopped before it finished", "unavailable": "couldn't run"}.get(
-            r["result"], "failed" + (f" at sector {r['sector']}" if r.get("sector") is not None else ""))
-        _log(out, seen.serial, seen.t, "test", f"Short test of {what} {end}"
-             + (f", {count(r['replaced'], 'sector')} replaced" if r.get("replaced") else ""))
-        seen.ds["area_at"] = r["at"]
-
-
-def _ask(inc, serial, sectors, t, retest=False):
-    """Ask for a test around these sectors. More errors before its result is in
-    join it, under a new id: a test already running may have missed them."""
-    asked = inc.setdefault("areas_asked", [])
-    ident = f"{serial}:{t.isoformat(timespec='seconds')}" + (":retest" if retest else "")
-    for a in asked:
-        if not a["result"] and not a["retest"] and not retest:
-            a["sectors"] = sorted(set(a["sectors"]) | set(sectors))
-            a["at"], a["id"] = t.isoformat(), ident
-            return
-    asked.append({"id": ident, "at": t.isoformat(), "sectors": sorted(set(sectors)), "retest": retest,
-                  "result": None})
-
-
-def _area_tests(seen, inc, found):
-    """Match results to what was asked for, ask again once after a repair, and
-    ask for new failed sectors. Returns the messages to send."""
-    told, t = [], seen.t
-    results = {r["id"]: r for r in seen.readings.get("area_tests") or []}
-    for a in list(inc.get("areas_asked") or []):
-        if not a["result"]:
-            r = results.get(a["id"])
-            if r:
-                a["result"], a["sector"] = r["result"], r.get("sector")
-                if r["result"] in ("passed", "failed"):
-                    told.append(area_tested_text(seen, inc, a, r))
-            elif any(x["result"] in ("passed", "failed") for x in found["tests"]):
-                a["result"] = "long test"        # it read this area too
-        elif a["result"] == "failed" and not a["retest"] and not a.get("again"):
-            bad = [a["sector"]] if a.get("sector") is not None else a["sectors"]
-            if {array_of(seen.readings, seen.serial, s) for s in bad} & seen.scrubbed:
-                a["again"] = True
-                _ask(inc, seen.serial, a["sectors"], t, retest=True)
-    if found["sectors"]:
-        _ask(inc, seen.serial, [e["sector"] for e in found["sectors"]], t)
-    return told
-
-
-def wanted(state):
-    """What health-monitor publishes for smart-scheduler: each drive's failed
-    sectors and the tests it still wants (core/lib/areas.py)."""
-    return {s: {"sectors": sorted(u * 8 for u in ds["incident"]["sectors"]),
-                "wanted": [{"id": a["id"], "at": a["at"], "sectors": a["sectors"]}
-                           for a in ds["incident"].get("areas_asked") or [] if not a["result"]]}
-            for s, ds in open_incidents(state).items() if ds["incident"]["sectors"]}
-
-
-def area_tested_text(seen, inc, a, r):
-    head = f"{seen.name}: still {inc['verdict'] or WATCH}\n"
-    if r["result"] == "passed":
-        n = r.get("replaced")
-        return (head + "Short test passed: the area around the failed sectors can be read again."
-                + ("" if n is None else f"\nDrive health: {count(n, 'sector')} replaced by the drive"
-                   if n else "\nDrive health: no sectors replaced")
-                + ("\nNext step: long test of the whole drive" if inc["verdict"] == WATCH and not inc["clean"] else ""))
-    sector = r["sector"] if r.get("sector") is not None else a["sectors"][0]
-    area, array = area_of(seen.readings, seen.serial, sector), array_of(seen.readings, seen.serial, sector)
-    where = f" in {area}" if area else ""
-    if a["retest"]:
-        return head + f"Short test failed again: a sector{where} still can't be read after the array was checked."
-    step = ("run a scrub in UniFi Drive, which can rewrite it from the other drives" if area == "data" else
-            f"run a check of the {area} array ({array}), which can rewrite it from the other drives" if array else
-            "long test of the whole drive. This area has no copy on the other drives")
-    return head + f"Short test failed: a sector{where} still can't be read.\nNext step: {step}"
 
 
 # ------------------------------------------------------------------ long tests
@@ -724,8 +627,6 @@ def next_text(seen, inc):
         return f"long test running, {seen.r['progress']['left']}% left"
     if _only_connection(inc):
         return f"clears after {count(seen.cfg['QUIET_DAYS'], 'day')} without new errors"
-    if seen.readings.get("area_testing") and any(not a["result"] for a in inc.get("areas_asked") or []):
-        return "short test around the failed sectors, then a long test"
     for j in sorted(seen.readings.get("jobs") or [], key=lambda j: j["start"]):
         if j["kind"] == "planned" and j["label"] == f"smart-scheduler test on Drive {d}" and t < j["start"] <= t + SOON:
             when = "today" if j["start"].date() == t.date() else f"{j['start']:%a}"
@@ -757,12 +658,6 @@ def unifi_text(seen, found, inc):
         return head + "UniFi no longer reports it as at risk."
     return head + "UniFi reports it as at risk. " + ("New errors were found too." if found["damage"]
                                                      else "No new damage.")
-
-
-def array_of(readings, serial, sector):
-    """The md array a sector belongs to, or None."""
-    return next((p.get("array") for p in (readings.get("layout") or {}).get(serial) or []
-                 if p["start"] <= sector < p["start"] + p["size"]), None)
 
 
 def area_of(readings, serial, sector):

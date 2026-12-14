@@ -94,7 +94,8 @@ class Volume(unittest.TestCase):
     def config(self, extra, sources=None):
         path = os.path.join(self.dir, "config")
         with open(path, "w") as f:
-            f.write(f"FOLDER_SOURCES={sources or self.usb}\n" + extra)
+            f.write(f"FOLDER_SOURCES={sources or self.usb}\n"
+                    + ("" if "SEND_ALERTS" in extra else "SEND_ALERTS=data\n") + extra)
         self.cfg = sr.Config(path, core_path=os.path.join(self.dir, "better-unas.conf"))
         self.assertEqual(self.cfg.errors, [])
 
@@ -385,7 +386,7 @@ class Scrubs(Volume):
         self.assertFalse(sr.detect.scheduled_due(self.t, "quarterly", 1, sr.parse_time(st["last_done"])))
 
     def test_a_running_scrub_gives_way_to_a_higher_tier(self):
-        self.config("SCRUB_SCHEDULE=yes\n")
+        self.config("SCRUB_SCHEDULE=yes\nSEND_ALERTS=news\n")
         self.t = dt.datetime(2026, 11, 24, 1, 5, tzinfo=TZ)
         self.run_once()
         self.others = [busy.Busy(self.t + dt.timedelta(minutes=10), self.t + dt.timedelta(hours=9),

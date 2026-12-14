@@ -45,7 +45,6 @@ TEMPERATURE_IDS = (190, 194)
 BTRFS_ERROR = ("corruption_errs",)          # a rise in these is an error, the rest a warning
 BTRFS_WORDS = {"write_io_errs": "write", "read_io_errs": "read", "flush_io_errs": "flush",
                "corruption_errs": "corruption", "generation_errs": "generation"}
-MD_BAD_STATES = ("inactive", "broken", "suspended")
 # md's sync_action while it compares every copy: "check" only counts mismatches,
 # "repair" also rewrites them. UniFi's own scrub is a repair (the kernel log
 # calls it "requested-resync"). "resync" and "recover" are md building or
@@ -207,15 +206,4 @@ def _md(cfg, state, readings, scrubs):
             else:
                 out.append(("clear", f"md:{name}:mismatch", f"Parity check on {name} found no mismatches"))
         last[name] = action
-        key = f"md:{name}:state"
-        bad = r.get("data") and (r.get("degraded", 0) > 0 or r.get("state") in MD_BAD_STATES)
-        if cfg["MD_STATE_ALERTS"] and bad:
-            what = (f"{r['degraded']} member(s) missing" if r.get("degraded", 0) > 0
-                    else f"state {r.get('state')}")
-            more = ", rebuilding" if action in ("recover", "resync") else ""
-            out.append(("raise", key, f"Array {name} ({r.get('level', 'md')}) is degraded: {what}{more}", "error"))
-        elif not cfg["MD_STATE_ALERTS"]:
-            out.append(("clear", key, f"Array alerts turned off; {name} is no longer watched"))
-        else:
-            out.append(("clear", key, f"Array {name} has recovered"))
     return out

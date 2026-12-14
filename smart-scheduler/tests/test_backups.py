@@ -128,7 +128,7 @@ class EstimateTests(unittest.TestCase):
         self.runs = backups.parse_runs(RUNS, TZ)
 
     def test_history_estimate_is_longest_good_recent_run(self):
-        length, how = backups.estimate(self.cfg, task(WEEKLY), self.runs)
+        length, how = backups.estimate(task(WEEKLY), self.runs)
         self.assertEqual(length, dt.timedelta(minutes=50))
         self.assertEqual(how, "longest of the last 2 run(s): 50 min")
 
@@ -137,8 +137,8 @@ class EstimateTests(unittest.TestCase):
             ["t-weekly", epoch(2026, 11, 15, 4), epoch(2026, 11, 15, 4, 30), "succeeded"],
             ["t-weekly", epoch(2026, 11, 8, 4), epoch(2026, 11, 8, 5), "partially-successful"],
             ["t-weekly", epoch(2026, 11, 1, 4), epoch(2026, 11, 1, 9), "failed"]], TZ)
-        self.assertEqual(backups.estimate(self.cfg, task(WEEKLY), runs[:1])[0], dt.timedelta(minutes=30))
-        self.assertEqual(backups.estimate(self.cfg, task(WEEKLY), runs)[0], dt.timedelta(hours=1))
+        self.assertEqual(backups.estimate(task(WEEKLY), runs[:1])[0], dt.timedelta(minutes=30))
+        self.assertEqual(backups.estimate(task(WEEKLY), runs)[0], dt.timedelta(hours=1))
 
     def test_real_remote_types(self):
         self.assertEqual([backups.label(task([i, t, "t", "4:00", "*", "", "", "", ""]))
@@ -146,28 +146,14 @@ class EstimateTests(unittest.TestCase):
                          ["UniFi Cloud backup", "replication", "local backup"])
 
     def test_task_with_no_history_uses_the_default(self):
-        length, how = backups.estimate(self.cfg, task(MONTHLY), self.runs)
+        length, how = backups.estimate(task(MONTHLY), self.runs)
         self.assertEqual(length, dt.timedelta(hours=4))
-        self.assertEqual(how, "no run history; default 4 h")
-        cfg = config(BACKUP_DEFAULT_HOURS="6.5")
-        self.assertEqual(backups.estimate(cfg, task(MONTHLY), [])[0], dt.timedelta(hours=6.5))
-
-    def test_size_over_bandwidth(self):
-        limited = task(["b", "ucs", "t", "4:00", "*", "", "", "", "100"])   # bw_limit 100 Mbit/s
-        length, how = backups.estimate(self.cfg, limited, [], size_bytes=90e9)
-        self.assertEqual(length, dt.timedelta(hours=2))
-        self.assertIn("the task's limit", how)
-        cfg = config(BACKUP_UPLOAD_MBPS="50")
-        length, how = backups.estimate(cfg, task(MONTHLY), [], size_bytes=90e9)
-        self.assertEqual(length, dt.timedelta(hours=4))
-        self.assertIn("BACKUP_UPLOAD_MBPS", how)
-        # No speed known: the default window.
-        self.assertEqual(backups.estimate(self.cfg, task(MONTHLY), [], size_bytes=90e9)[0], dt.timedelta(hours=4))
+        self.assertEqual(how, "no run history; assuming 4 h")
 
     def test_millisecond_epochs(self):
         runs = backups.parse_runs([["t-weekly", str(at(2026, 11, 15, 4).timestamp() * 1000),
                                     str(at(2026, 11, 15, 4, 20).timestamp() * 1000), "SUCCESS"]], TZ)
-        self.assertEqual(backups.estimate(self.cfg, task(WEEKLY), runs)[0], dt.timedelta(minutes=20))
+        self.assertEqual(backups.estimate(task(WEEKLY), runs)[0], dt.timedelta(minutes=20))
 
 
 class WindowTests(unittest.TestCase):
@@ -374,7 +360,7 @@ class PlannerTests(unittest.TestCase):
         with redirect_stdout(out):
             ss.cmd_status(self.cfg, None)
         text = out.getvalue()
-        self.assertIn("Sun 22 Nov        skipped: would overlap UniFi Cloud backup at Sun 22 Nov 04:00", text)
+        self.assertIn("Sun 29 Nov        skipped: would overlap UniFi Cloud backup at Sun 29 Nov 04:00", text)
         self.assertIn("UniFi backup tasks (tests avoid them):", text)
         self.assertIn("UniFi Cloud backup: next blocks Sun 22 Nov 03:00-05:50; estimate longest of the last 2 "
                       "run(s): 50 min", text)
@@ -384,11 +370,15 @@ class PlannerTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_defaults_and_validation(self):
         cfg = ss.Config("/nonexistent")
-        self.assertEqual((cfg["BACKUP_AVOID"], cfg["BACKUP_MARGIN_HOURS"], cfg["BACKUP_DEFAULT_HOURS"],
-                          cfg["BACKUP_UPLOAD_MBPS"]), (True, 1, 4.0, 0))
-        cfg = config(BACKUP_MARGIN_HOURS="x", BACKUP_DEFAULT_HOURS="-1", BACKUP_UPLOAD_MBPS="fast")
-        self.assertEqual(len(cfg.errors), 3)
-        self.assertEqual(cfg["BACKUP_UPLOAD_MBPS"], 0)
+        self.assertEqual((cfg["BACKUP_AVOID"], cfg["BACKUP_MARGIN_HOURS"]), (True, 1))
+        cfg = config(BACKUP_MARGIN_HOURS="x")
+        self.assertEqual(len(cfg.errors), 1)
+        self.assertEqual(cfg["BACKUP_MARGIN_HOURS"], 1)
+
+    def test_settings_from_earlier_versions_are_ignored(self):
+        cfg = config(BACKUP_DEFAULT_HOURS="6.5", BACKUP_UPLOAD_MBPS="50", WARN_INTERVAL_DAYS="30",
+                     OLD_INTERVAL_DAYS="60", OLD_DRIVE_HOURS="43800", OWN_HEARTBEAT_URL="", NOTIFY_SUCCESS="yes")
+        self.assertEqual(cfg.errors, [])
 
 
 if __name__ == "__main__":
