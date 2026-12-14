@@ -120,7 +120,8 @@ def read_all(ss, ctx):
         if history is None:
             continue
         for h in history:
-            if str(h.get("type")).lower() != "extended":
+            kind = str(h.get("type")).lower()
+            if kind not in ("extended", "selective"):
                 continue
             start = planner.parse_time(h.get("createdAt")) or planner.parse_time(h.get("finishedAt"))
             if start is None:
@@ -130,9 +131,10 @@ def read_all(ss, ctx):
             outcome = planner.outcome(h)
             day(_night(planner, cfg, start))["tests"].append({
                 "slot": d["slot"], "serial": d["serial"], "model": d.get("model", "?"),
-                "start": start, "end": end.astimezone(tz) if end else None, "outcome": outcome,
+                "type": kind, "start": start, "end": end.astimezone(tz) if end else None, "outcome": outcome,
                 "left": ss.drive_progress_left(h) if outcome == "running" else None,
-                "status": h.get("status"), "result": h.get("result")})
+                "status": h.get("status"), "result": h.get("result"), "ended_outside": bool(h.get("outside")),
+                "counts": planner.counts(h), "why": planner.short_text(h)})
     # Tests the drive is running that Drive's history doesn't list (started with
     # smartctl or another tool). Their start time is unknown, so they sit on today.
     for d in drives:
@@ -219,7 +221,7 @@ def read_all(ss, ctx):
 # docs/tui-style.md §10 (Calendar) and §8: drive chips are a status glyph plus
 # the slot number; "No test tonight" reasons start with what blocks it.
 
-KIND = {"passed": "ok", "too short": "warning", "failed": "failed", "running": "running"}
+KIND = {"passed": "ok", "too short": "warning", "stopped": "warning", "failed": "failed", "running": "running"}
 EMPTY = {"tests": [], "planned": [], "skipped": [], "blocks": []}
 LEGEND = [("planned", "planned"), ("ok", "passed"), ("failed", "failed"), ("running", "running"),
           ("scrub", "scrub"), ("backup", "backup")]
@@ -243,18 +245,22 @@ def _pct_done(left):
 
 def test_text(x):
     """'extended test running, 80% done, started 00:10' and the like."""
-    word = "ended too soon to count" if x["outcome"] == "too short" else x["outcome"]
+    word = x["outcome"]
     pct = _pct_done(x.get("left")) if x["outcome"] == "running" else None
     if x.get("outside"):
         return "test running outside UniFi Drive" + (f", {pct}% done" if pct is not None else "")
-    parts = [f"extended test {word}"]
+    parts = [f"{x.get('type', 'extended')} test {word}"]
     if pct is not None:
         parts.append(f"{pct}% done")
-    if x["outcome"] == "running":
+    if x.get("ended_outside"):               # only the end is known, to the hour or so
+        parts.append(f"ended about {x['start']:%H:%M}, run outside UniFi Drive")
+    elif x["outcome"] == "running":
         parts.append(f"started {x['start']:%H:%M}")
     else:
         parts.append(f"{x['start']:%H:%M}" + (f"-{_hm(x['end'], x['start'].date())}" if x["end"] else ""))
     detail = f"{x.get('status')}/{x.get('result')}"
+    if x.get("why"):
+        parts.append(x["why"])
     if x["outcome"] == "failed" and detail != "failed/failed":
         parts.append(detail)
     return ", ".join(parts)
@@ -291,7 +297,7 @@ def entries(data, d):
     for x in info["tests"]:
         out.append({"status": KIND[x["outcome"]], "place": "chip", "chip": str(x["slot"]),
                     "past": d < today and x["outcome"] != "running",
-                    "text": f"Drive {x['slot']}  {test_text(x)}", "section": "Test history (UniFi Drive)",
+                    "text": f"Drive {x['slot']}  {test_text(x)}", "section": "Test history",
                     "detail": f"Drive {x['slot']}  {x['model']}  {x['serial']}", "notes": [test_text(x)]})
     if info["skipped"]:
         reasons = "; ".join(short_reason(r) for r in info["skipped"])

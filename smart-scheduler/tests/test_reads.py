@@ -35,9 +35,10 @@ class ReadSmart(unittest.TestCase):
     def test_one_smartctl_gives_minutes_attributes_and_progress(self):
         calls = []
         patch(self, "sh", lambda *c, **k: (calls.append(c), (0, json.dumps(SMARTCTL)))[1], fresh)
-        minutes, attrs, left = fresh.read_smart("/dev/sda", {5, 197})
+        minutes, attrs, left, log = fresh.read_smart("/dev/sda", {5, 197})
         self.assertEqual((minutes, attrs, left), (571, {"5": 0, "197": 3}, 90))
-        self.assertEqual(calls, [("smartctl", "-j", "-A", "-c", "/dev/sda")])
+        self.assertIsNone(log)
+        self.assertEqual(calls, [("smartctl", "-j", "-A", "-c", "-l", "xselftest,selftest", "/dev/sda")])
 
     def test_not_running_and_garbage(self):
         idle = json.loads(json.dumps(SMARTCTL))
@@ -45,7 +46,18 @@ class ReadSmart(unittest.TestCase):
         patch(self, "sh", lambda *c, **k: (0, json.dumps(idle)), fresh)
         self.assertIsNone(fresh.read_smart("/dev/sda", set())[2])
         patch(self, "sh", lambda *c, **k: (1, "not json"), fresh)
-        self.assertEqual(fresh.read_smart("/dev/sda", {5}), (None, {}, None))
+        self.assertEqual(fresh.read_smart("/dev/sda", {5}), (None, {}, None, None))
+
+
+    def test_the_drives_own_test_log(self):
+        def entry(kind, status, hours):
+            return {"type": {"value": kind}, "status": {"value": status}, "lifetime_hours": hours}
+        log = fresh.parse_test_log({"power_on_time": {"hours": 900}, "ata_smart_self_test_log": {"extended": {"table": [
+            entry(2, 0, 898), entry(2, 25, 896), entry(3, 0, 800), entry(1, 0x79, 700), entry(4, 0, 600)]}}})
+        self.assertEqual(log["hours"], 900)
+        self.assertEqual([x["key"] for x in log["tests"]],
+                         ["extended:898:passed", "extended:896:stopped", "quick:700:failed",
+                          "selective:600:passed"])
 
 
 class EvaluateReads(unittest.TestCase):

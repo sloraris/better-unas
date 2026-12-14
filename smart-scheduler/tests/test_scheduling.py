@@ -302,6 +302,88 @@ class SchedulingTests(unittest.TestCase):
         ss.evaluate_drives(self.cfg, self.fake.storage, "u", self.state, alerts)
         self.assertNotIn("test:SERIAL4:9", alerts.active)
 
+    def outside(self, *log, hours=1000, left=None, t=NIGHT, report=True):
+        """Drive 4 with these entries, newest first, in its own test log."""
+        tests = [{"key": f"{k}:{h}:{r}", "type": k, "result": r, "hours": h} for k, r, h in log]
+        real = ss.read_smart
+        fake = lambda dev, ids: (571, {}, left, {"hours": hours, "tests": tests}) if dev == "/dev/SERIAL4" \
+            else real(dev, ids)
+        with mock.patch.object(ss, "read_smart", fake), mock.patch.object(ss, "now", lambda: t):
+            return next(d for d in ss.evaluate_drives(self.cfg, self.fake.storage, "uid", self.state, self.alerts,
+                                                      report=report) if d["serial"] == "SERIAL4")
+
+    def test_a_short_test_run_outside_unifi_is_shown_but_changes_nothing(self):
+        self.fake.history["4"] = [ext(1, "successful", "optimal", "2026-11-01T12:00:00-07:00",
+                                      "2026-11-01T02:00:00-07:00")]
+        before = self.outside()
+        d = self.outside(("extended", "passed", 998), ("extended", "stopped", 996))
+        words = {h["id"]: ss.planner.outcome(h) for h in d["history"]}
+        self.assertEqual(words, {1: "passed", "log:extended:998:passed": "too short",
+                                 "log:extended:996:stopped": "stopped"})
+        self.assertEqual([d[k] for k in ("due", "last", "cause")], [before[k] for k in ("due", "last", "cause")])
+        self.assertEqual([k for k in self.alerts.active if k.startswith("test:")], [])
+
+    def test_a_full_test_run_outside_unifi_counts(self):
+        d = self.outside(("extended", "passed", 998), ("extended", "stopped", 900))
+        self.assertIsNotNone(d["last"])
+        self.assertNotEqual(d["cause"], "baseline")
+
+    def test_the_runs_limit_the_length_when_the_log_cannot(self):
+        self.outside(("extended", "passed", 500))
+        self.outside(("extended", "passed", 500), hours=1002, left=90, t=NIGHT + dt.timedelta(hours=2))
+        d = self.outside(("extended", "passed", 1002), ("extended", "passed", 500), hours=1003,
+                         t=NIGHT + dt.timedelta(hours=3))
+        h = next(h for h in d["history"] if h["id"] == "log:extended:1002:passed")
+        self.assertEqual((ss.planner.outcome(h), h["most_minutes"]), ("too short", 180))
+
+    def test_a_failed_test_run_outside_unifi_is_reported_while_it_is_news(self):
+        self.outside(("extended", "failed", 800))
+        self.assertEqual([k for k in self.alerts.active if k.startswith("test:")], [])
+        d = self.outside(("extended", "failed", 998), ("extended", "failed", 800))
+        self.assertEqual([k for k in self.alerts.active if k.startswith("test:")],
+                         ["test:SERIAL4:log:extended:998:failed"])
+        self.assertEqual(d["cause"], "retry")
+
+    def test_a_test_unifi_lists_is_not_shown_twice(self):
+        ended = NIGHT - dt.timedelta(hours=10)
+        self.fake.history["4"] = [ext(1, "successful", "optimal", ended.isoformat(),
+                                      (ended - dt.timedelta(hours=9)).isoformat())]
+        d = self.outside(("extended", "passed", 990))
+        self.assertEqual([h["id"] for h in d["history"]], [1])
+
+    def test_a_cancelled_test_is_stopped_not_failed(self):
+        ended = NIGHT - dt.timedelta(hours=4)
+        self.fake.history["4"] = [ext(1, "cancelled", "aborted", ended.isoformat(),
+                                      (ended - dt.timedelta(hours=6)).isoformat())]
+        d = self.outside(("extended", "stopped", 996))
+        self.assertEqual([(h["id"], ss.planner.outcome(h)) for h in d["history"]], [(1, "stopped")])
+        self.assertEqual((d["cause"], d["reason"]), ("retry", "retrying: last test was stopped before it finished"))
+        self.assertIn("stopped before it finished", str(self.alerts.active["test:SERIAL4:1"]))
+
+    def test_a_selective_test_is_listed_and_leaves_the_schedule_alone(self):
+        before = self.outside()
+        d = self.outside(("selective", "passed", 998))
+        self.assertEqual([h["type"] for h in d["history"]], ["selective"])
+        self.assertEqual([d[k] for k in ("due", "last", "cause")], [before[k] for k in ("due", "last", "cause")])
+
+    def test_tests_close_together_are_matched_to_the_right_record(self):
+        # UniFi has the stopped one; the short pass two hours later came from elsewhere.
+        ended = NIGHT - dt.timedelta(hours=4)
+        self.fake.history["4"] = [ext(1, "failed", "failed", ended.isoformat(),
+                                      (ended - dt.timedelta(hours=1)).isoformat())]
+        d = self.outside(("extended", "passed", 998), ("extended", "stopped", 996))
+        self.assertEqual([h["id"] for h in d["history"]], [1, "log:extended:998:passed"])
+        # Two stopped tests: the nearer one is UniFi's.
+        d = self.outside(("extended", "stopped", 997), ("extended", "stopped", 996))
+        self.assertEqual([h["id"] for h in d["history"]], [1, "log:extended:997:stopped"])
+
+    def test_a_running_unifi_test_does_not_hide_an_earlier_one(self):
+        current = dict(ext(9, "running", None, None, (NIGHT - dt.timedelta(minutes=50)).isoformat()), progress=10)
+        next(d for d in self.fake.storage["disks"] if d["serial"] == "SERIAL4")["smartTest"] = current
+        d = self.outside(("extended", "passed", 998), ("extended", "stopped", 996), left=90)
+        self.assertIn("log:extended:998:passed", [h["id"] for h in d["history"]])
+        self.assertTrue(d["running"])
+
     def test_scrub_avoidance(self):
         at = lambda *a: dt.datetime(*a, tzinfo=TZ)
         conflict = lambda t: ss.scrub_conflict(self.cfg, self.fake.storage, 571, t)

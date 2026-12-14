@@ -96,11 +96,12 @@ def summary(ctx):
         e = planned[0]
         items.append({"label": "Next test", "value": f"{e['start']:%a %d %b}, Drive {e['slot']} ({e['serial']})",
                       "tone": "normal", "status": "planned"})
-    done = sorted((x for v in data["days"].values() for x in v["tests"] if x["outcome"] != "running"),
+    done = sorted((x for v in data["days"].values() for x in v["tests"]
+                   if x["outcome"] != "running" and x.get("counts", True)),
                   key=lambda x: x["end"] or x["start"])
     if done:
         x = done[-1]
-        passed, short = x["outcome"] == "passed", x["outcome"] == "too short"
+        passed, short = x["outcome"] == "passed", x["outcome"] in ("too short", "stopped")
         items.append({"label": "Last result",
                       "value": f"{x['outcome']}, Drive {x['slot']}, {(x['end'] or x['start']):%a %d %b}",
                       "tone": "good" if passed else "warn" if short else "bad",
@@ -117,7 +118,7 @@ def summary(ctx):
         more = f" (+{len(data['snoozes']) - 1})" if len(data["snoozes"]) > 1 else ""
         items.append({"label": "Snoozed", "value": f"Drive {z['slot']} until {z['until']:%a %d %b}{more}",
                       "tone": "normal"})
-    level = "warn" if data["problems"] or any(x["outcome"] in ("failed", "too short") for x in done[-1:]) else "ok"
+    level = "warn" if data["problems"] or any(x["outcome"] in ("failed", "too short", "stopped") for x in done[-1:]) else "ok"
     return {"state": level, "headline": headline, "items": items[:6]}
 
 

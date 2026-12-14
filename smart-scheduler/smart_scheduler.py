@@ -302,20 +302,20 @@ def serial_to_device():
 
 
 def read_smart(device, attr_ids):
-    """One `smartctl -j -A -c` read: (extended test minutes or None,
-    {attr id: raw value}, percent left of a self-test the drive says is
-    running or None).
+    """One smartctl read: (extended test minutes or None, {attr id: raw
+    value}, percent left of a self-test the drive says is running or None,
+    the drive's own test log: {"hours", "tests"} or None).
 
     UniFi Drive's history only lists tests started through Drive. A test
     started another way (smartctl -t long, another tool) shows up only in
     the drive's own self-test status."""
-    rc, out = sh("smartctl", "-j", "-A", "-c", device, timeout=30)
+    rc, out = sh("smartctl", "-j", "-A", "-c", "-l", "xselftest,selftest", device, timeout=30)
     try:
         d = json.loads(out)
     except ValueError:
-        return None, {}, None
+        return None, {}, None, None
     if not isinstance(d, dict):
-        return None, {}, None
+        return None, {}, None, None
     self_test = (d.get("ata_smart_data") or {}).get("self_test") or {}
     minutes = (self_test.get("polling_minutes") or {}).get("extended")
     attrs = {}
@@ -328,7 +328,44 @@ def read_smart(device, attr_ids):
     if isinstance(value, int) and value >> 4 == 0xF:     # 0xF_: in progress, low nibble = tenths left
         pct = status.get("remaining_percent")
         left = pct if isinstance(pct, int) else (value & 0xF) * 10
-    return minutes, attrs, left
+    return minutes, attrs, left, parse_test_log(d)
+
+
+def parse_test_log(d):
+    """{"hours": the drive's running hours, "tests": its self-test log, newest
+    first} from smartctl's JSON, or None without one. A status byte's high half
+    is the result: 0 passed, 1 and 2 stopped, 3 to 8 an error."""
+    log = d.get("ata_smart_self_test_log") or {}
+    table = next((log[k].get("table") or [] for k in ("extended", "standard") if isinstance(log.get(k), dict)), None)
+    hours = (d.get("power_on_time") or {}).get("hours")
+    if table is None or not isinstance(hours, int):
+        return None
+    tests = []
+    for x in table:
+        kind = {1: "quick", 2: "extended", 4: "selective"}.get(((x.get("type") or {}).get("value") or 0) & 0x7F)
+        code = ((x.get("status") or {}).get("value") or 0) >> 4
+        at = x.get("lifetime_hours")
+        if kind and code <= 8 and isinstance(at, int):
+            result = "passed" if code == 0 else "stopped" if code <= 2 else "failed"
+            tests.append({"key": f"{kind}:{at}:{result}", "type": kind, "result": result, "hours": at})
+    return {"hours": hours, "tests": tests}
+
+
+def watch_test_log(ds, log, left, t):
+    """Note, at each run, how long a newly logged test can have taken: no
+    longer than since the last run that saw none running."""
+    seen = ds.get("test_log")
+    keys = [x["key"] for x in log["tests"]]
+    now_seen = {"keys": keys, "most": {}, "idle": (seen or {}).get("idle")}
+    if seen:
+        now_seen["most"] = {k: v for k, v in seen.get("most", {}).items() if k in keys}
+        idle = parse_time(seen.get("idle"))
+        for k in keys:
+            if k not in seen.get("keys", []) and idle:
+                now_seen["most"][k] = int((t - idle).total_seconds() // 60)
+    if left is None:
+        now_seen["idle"] = t.isoformat(timespec="seconds")
+    ds["test_log"] = now_seen
 
 
 def smart_facts(device, attr_ids):
@@ -428,6 +465,9 @@ night_key = planner.night_key
 start_gate = planner.start_gate
 
 
+# A test run outside UniFi Drive is reported only this soon after it ended.
+OUTSIDE_NEWS = dt.timedelta(days=2)
+
 # How many drives are read at once: each read is a smartctl run and an API call.
 READ_THREADS = 8
 
@@ -473,7 +513,7 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
                 "excluded": serial in excluded, "running": False, "current_test": d.get("smartTest"),
                 "kbps": (d.get("readKBPS") or 0) + (d.get("writeKBPS") or 0)}
         result.append(info)
-        minutes, attrs, left = smart
+        minutes, attrs, left, log_ = (*smart, None)[:4]
         if info["excluded"]:
             info["reason"] = "excluded in config"
             _mark_outside_test(info, left)
@@ -483,6 +523,12 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
                 raise failed
             yielded = yielded_ids(state, serial)
             history = planner.mark_short([h for h in fetched if str(h.get("id")) not in yielded], minutes)
+            if log_:
+                # Matched against everything UniFi lists, tests this tool stopped included.
+                ds = drives_state.setdefault(serial, {})
+                watch_test_log(ds, log_, left, t)
+                history += planner.outside_tests(log_["tests"], log_["hours"], minutes, fetched,
+                                                 ds["test_log"]["most"], t)
             info["history"] = history
             alerts.clear(f"history:{serial}")
         except ApiError as e:
@@ -495,7 +541,7 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
             info["error"] = True
             _mark_outside_test(info, left)
             continue
-        extended = [h for h in history if str(h.get("type")).lower() == "extended"]
+        extended = [h for h in history if str(h.get("type")).lower() == "extended" and planner.counts(h)]
         finished = sorted((h for h in extended if not is_running(h)),
                           key=lambda h: h.get("finishedAt") or "", reverse=True)
 
@@ -511,10 +557,16 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
                 continue
             state["reported_tests"].append(key)
             del state["reported_tests"][:-500]
+            if h.get("outside") and t - parse_time(h["finishedAt"]) > OUTSIDE_NEWS:
+                continue                     # old news from the drive's log
             if h.get("short"):
                 alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
                                              "ended too soon to have read the whole drive, so its pass doesn't "
                                              f"count. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning")
+            elif planner.outcome(h) == "stopped":
+                alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
+                                             "was stopped before it finished. This says nothing about the drive's "
+                                             f"health. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning")
             elif not is_good(h):
                 alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
                                              f"ended {h.get('status')}/{h.get('result')} at {h.get('finishedAt')}.")
