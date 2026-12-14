@@ -9,7 +9,7 @@ set a drive's interval. Used by the CLI and by the TUI's screens.
 A Check is one reason not to start a test right now. `overridable` ones (a
 busy drive, a scrub or backup coming up, outside the start window) can be
 overridden with a second confirm; blocking ones (a test already running on
-any drive, an unhealthy pool, a drive that can't run SMART tests, Drive
+any drive, a degraded or rebuilding array, a drive that can't run SMART tests, Drive
 refusing our identity) never can.
 
 Every write and every start takes the run lock, the same flock on
@@ -102,7 +102,7 @@ def _identity(cfg, storage, state):
 
 
 def _pool_checks(storage):
-    """Unhealthy pools block; a scrub already going is only overridable."""
+    """A degraded or rebuilding pool blocks; a scrub already going is only overridable."""
     calm = copy.deepcopy(storage)
     for p in calm["pools"]:
         (p.get("dataScrubbing") or {})["status"] = "idle"

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- smart-scheduler: tests carry on when UniFi marks a pool "at risk" over one
+  drive, as long as the kernel reports every data array complete and idle.
+  Until now this blocked every test, including the flagged drive's own.
+- smart-scheduler: a long test that passes in under half the drive's own time
+  estimate doesn't count. It sends a warning and the test is retried.
+- smart-scheduler: a failed-test alert clears once a later long test passes.
+  It used to stay open for good.
 - health-monitor: one verdict per drive (Watch, At risk or Pre-fail) replaces
   the separate SMART counter alerts. Each message says what was found, the
   drive's and the array's health, what was running at the time, and what

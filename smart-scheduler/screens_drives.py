@@ -74,7 +74,8 @@ def gather(env, ctx):
         drives.append(dict(d, disk=disk, next=nxt.get(d["serial"]), snooze=snoozes.get(d["serial"]),
                            override=cfg.overrides.get(d["serial"]),
                            last_done=done.get(d["serial"]), running_since=since.get(d["serial"]),
-                           last_failed=(done.get(d["serial"]) or {}).get("outcome") == "failed"))
+                           last_failed=(done.get(d["serial"]) or {}).get("outcome") == "failed",
+                           last_short=(done.get(d["serial"]) or {}).get("outcome") == "too short"))
     return {"now": data["now"], "drives": drives, "problems": data["problems"]}
 
 
@@ -152,8 +153,11 @@ def last_test(ss, d, tz):
     return t.astimezone(tz) if t else None
 
 
+OUTCOME_KIND = {"passed": "ok", "too short": "warning", "failed": "failed"}
+
+
 def last_done(ss, d, tz):
-    """(time, "passed" | "failed") of the last finished extended test, or None."""
+    """(time, "passed" | "too short" | "failed") of the last finished extended test, or None."""
     if d.get("last_done"):
         return d["last_done"]["at"], d["last_done"]["outcome"]
     t = last_test(ss, d, tz)
@@ -217,6 +221,8 @@ def state(d, today):
         return "running", "test running"
     if d.get("last_failed"):
         return "failed", "last test failed"
+    if d.get("last_short"):
+        return "warning", "last test too short"
     if d.get("snooze"):
         return None, "snoozed"
     if d.get("cause") == "warning signs" or d.get("source") == "watch":
@@ -236,7 +242,7 @@ def last_cell(ss, d, now):
     done = last_done(ss, d, now.tzinfo)
     if not done:
         return "never"
-    return ("status", "ok" if done[1] == "passed" else "failed", _date(done[0], now))
+    return ("status", OUTCOME_KIND[done[1]], _date(done[0], now))
 
 
 def next_cell(d, now):
@@ -281,6 +287,8 @@ def panel_line(ss, d, now, mid="·"):
     plan = f"{_when(nxt, now)}" if nxt else "not in the plan yet"
     if d.get("last_failed") and done:
         return "failed", f"Last test failed {_date(done[0], now)}. Retry: {plan}.", "normal"
+    if d.get("last_short") and done:
+        return "warning", f"Last test {_date(done[0], now)} ended too soon to count. Retry: {plan}.", "normal"
     if d.get("snooze"):
         z = d["snooze"]
         note = f" ({z['note']})" if z.get("note") else ""
@@ -297,7 +305,7 @@ def schedule_rows(ss, d, now):
     tz = now.tzinfo
     done = last_done(ss, d, tz)
     if done:
-        rows = [("Last test", ("status", "ok" if done[1] == "passed" else "failed", _date(done[0], now)),
+        rows = [("Last test", ("status", OUTCOME_KIND[done[1]], _date(done[0], now)),
                  done[1])]
     else:
         rows = [("Last test", "never")]
@@ -364,9 +372,9 @@ def history_rows(ss, history, tz, now=None):
             result = ("status", "running", "running", f"{100 - left}% done" if left is not None else "")
             took = ""
         else:
-            good = ss.is_good(h)
-            detail = "" if good else "/".join(str(h.get(k) or "?") for k in ("status", "result"))
-            result = ("status", "ok" if good else "failed", "passed" if good else "failed",
+            word = ss.planner.outcome(h)
+            detail = "/".join(str(h.get(k) or "?") for k in ("status", "result")) if word == "failed" else ""
+            result = ("status", OUTCOME_KIND[word], word,
                       "" if detail == "failed/failed" else detail)
             took = _took(start, fin)
         rows.append([str(h.get("type", "?")).lower(),
@@ -888,7 +896,7 @@ class ChecksScreen:
             else:
                 lines.append((f"  BLOCKS        {ch.reason}", "bad"))
         lines += [("", "normal"),
-                  ("A running test, an unhealthy pool, or a drive or identity problem always blocks; "
+                  ("A running test, a degraded or rebuilding array, or a drive or identity problem always blocks; "
                    "fix that first. A busy drive, a coming scrub or backup, or the start window can be "
                    "overridden with a second confirm.", "dim")]
         self.text = ctx.widgets.ScrollText(lines)
