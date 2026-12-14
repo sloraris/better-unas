@@ -5,11 +5,13 @@
 Fewer features and fewer messages.
 
 - **Choose which alerts are sent** (Settings › Notifications, "Send alerts
-  for"). Only Pre-fail is on by default: a drive to replace now. At risk,
-  Watch, failed SMART tests, damaged files and data errors, better-unas
+  for"). Pre-fail and At risk are on by default: a drive to replace now or
+  soon. Watch, failed SMART tests, damaged files and data errors, better-unas
   problems and good news are off until ticked, also on an existing install.
   Everything still shows in the Alerts tab and the log. This replaces Notify
   on success.
+- Discord alerts are embeds, colored by how serious they are, with a field per
+  fact.
 - The heartbeat reports a failure for problems with better-unas itself and for
   the kinds of alert that are ticked.
 - smart-scheduler: drives are tested every 180 days by default, not 90. An

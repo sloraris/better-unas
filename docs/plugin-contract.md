@@ -102,8 +102,8 @@ the user sets them once in Settings › Notifications:
 | Key | Type | Meaning |
 |---|---|---|
 | `WEBHOOK_URL` | url | where alerts go; empty: the system log only |
-| `WEBHOOK_FORMAT` | choice | `text`, `json`, `slack` or `discord` |
-| `SEND_ALERTS` | checklist | which kinds of alert are sent: `prefail` (the default), `risk`, `watch`, `tests`, `data`, `tools`, `news` |
+| `WEBHOOK_FORMAT` | choice | `text`, `json`, `slack` or `discord` (an embed: the first line as title, the `Label: value` lines after a blank line as fields) |
+| `SEND_ALERTS` | checklist | which kinds of alert are sent: `prefail` and `risk` (the default), `watch`, `tests`, `data`, `tools`, `news` |
 | `ALERT_REPEAT_HOURS` | int | send a still-active alert again after this long |
 | `HEARTBEAT_URL` | url | pinged each time a tool's scheduled check ends without errors |
 | `HEARTBEAT_FAIL_URL` | url | pinged instead when a tool's scheduled check ends with an open error that is a tool problem or of a kind in `SEND_ALERTS` |

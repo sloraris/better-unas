@@ -397,7 +397,7 @@ class AlertModel(ToolFolder):
 
     def test_only_the_picked_kinds_are_sent(self):
         cfg, state = self.cfg(), {}
-        self.assertEqual(cfg["SEND_ALERTS"], ["prefail"])        # the default
+        self.assertEqual(cfg["SEND_ALERTS"], ["prefail", "risk"])  # the default
         a = self.alerts(cfg, state)
         a.raise_("drive:A", "watch it", "warning", "watch")
         a.raise_("drive:B", "replace it", "error", "prefail")
@@ -418,11 +418,11 @@ class AlertModel(ToolFolder):
     def test_a_kind_picked_later_sends_what_is_open(self):
         state = {}
         a = self.alerts(self.cfg(), state)
-        a.raise_("k", "worn", "warning", "risk")
+        a.raise_("k", "worn", "warning", "watch")
         self.assertEqual(a.outbox, [])
-        a = self.alerts(self.cfg(SEND_ALERTS="risk"), state)
-        a.raise_("k", "worn", "warning", "risk")
-        a.raise_("k", "worn", "warning", "risk")                 # then not again
+        a = self.alerts(self.cfg(SEND_ALERTS="watch"), state)
+        a.raise_("k", "worn", "warning", "watch")
+        a.raise_("k", "worn", "warning", "watch")                 # then not again
         self.assertEqual([m["msg"] for m in a.outbox], ["worn"])
 
     def test_alerts_from_before_kinds_count_as_sent(self):

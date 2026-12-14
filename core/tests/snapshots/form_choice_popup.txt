@@ -15,6 +15,6 @@ Notifications                 │  discord         │
 * Webhook format              ‹ json ›                                         ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ How alerts are sent. text is a plain body, which ntfy and most receivers     │
-│ take.                                                                        │
+│ take. discord sends each alert as a colored embed.                           │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘

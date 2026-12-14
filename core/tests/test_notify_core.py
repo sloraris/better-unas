@@ -63,6 +63,10 @@ class SendTestTests(unittest.TestCase):
                     body, want = json.loads(body), json.loads(tool.data)
                     if fmt == "json":
                         body.pop("at"), want.pop("at")
+                    if fmt == "discord":                 # only the time and the sender differ
+                        self.assertTrue(body["embeds"][0].pop("timestamp"))
+                        self.assertEqual(body["embeds"][0].pop("footer"), {"text": "nas · better-unas"})
+                        self.assertEqual(want["embeds"][0].pop("footer"), {"text": "nas · smart-scheduler"})
                     self.assertEqual(body, want)
 
     def test_heartbeat_urls_get_a_get(self):
@@ -105,6 +109,43 @@ class SendTestTests(unittest.TestCase):
             N.send_test(self.values(WEBHOOK_URL=""), "WEBHOOK_URL")
         self.assertEqual(str(e.exception), "no URL set")
         self.assertIsNone(N.send_test(self.values(), "WEBHOOK_FORMAT"))
+
+
+class DiscordTests(unittest.TestCase):
+    AT = "2026-12-14T09:00:00-07:00"
+
+    def embed(self, msg, level="error", at=AT):
+        req = lib_notify.webhook_request("http://x/", "discord", {"level": level, "msg": msg, "at": at}, "nas", "tool")
+        (embed,) = json.loads(req.data)["embeds"]
+        return embed
+
+    def test_a_drive_verdict_has_a_field_per_fact(self):
+        self.assertEqual(self.embed("Drive 7: At risk\nOrder a replacement.\n\nProblem: 4 more unreadable sectors\n"
+                                    "Activity: scrub: 40% done, 32 C"),
+                         {"title": "Drive 7: At risk", "description": "Order a replacement.", "color": 0xD83A3A,
+                          "fields": [{"name": "Problem", "value": "4 more unreadable sectors", "inline": False},
+                                     {"name": "Activity", "value": "scrub: 40% done, 32 C", "inline": False}],
+                          "footer": {"text": "nas · tool"}, "timestamp": self.AT})
+
+    def test_one_line_is_titled_by_its_level(self):
+        for level, title in (("error", "Problem"), ("warning", "Warning"), ("resolved", "Resolved"), ("info", "Info")):
+            e = self.embed("Resolved: the API answers" if level == "resolved" else "the API answers", level)
+            self.assertEqual((e["title"], e["description"], "fields" in e), (title, "the API answers", False))
+
+    def test_file_names_keep_their_characters(self):
+        e = self.embed("Damaged file: /a/my_old_*.jpg. Run `better-unas scrub_repair`.")
+        self.assertEqual(e["description"], r"Damaged file: /a/my\_old\_\*.jpg. Run `better-unas scrub_repair`.")
+
+    def test_stays_within_discords_limits(self):
+        e = self.embed("T" * 900 + "\n" + "x" * 9000 + "\n\n" + "\n".join(f"Fact {i}: " + "_" * 3000 for i in range(40)))
+        self.assertLessEqual(len(e["title"]), 256)
+        self.assertLessEqual(len(e["fields"]), 25)
+        size = sum(map(len, (e["title"], e["description"], e["footer"]["text"])))
+        self.assertLessEqual(size + sum(len(f["name"]) + len(f["value"]) for f in e["fields"]), 6000)
+
+    def test_a_bad_time_is_left_out(self):
+        for at in ("X", None, "2026-12-14T09:00:00"):
+            self.assertNotIn("timestamp", self.embed("x", at=at))
 
 
 class SummaryTests(unittest.TestCase):

@@ -46,7 +46,7 @@ UniFi's own risk reasons and health score, drive temperatures, system temperatur
 ## Alerts and heartbeat
 
 - Alerts use the shared core alert model and notification settings, including repeat hours.
-- Which alerts are sent is picked once for every tool (`SEND_ALERTS`). Only Pre-fail is sent by default; the rest show in the Alerts tab.
+- Which alerts are sent is picked once for every tool (`SEND_ALERTS`). Pre-fail and At risk are sent by default; the rest show in the Alerts tab.
 - Every tool pings the same shared heartbeat URLs.
 
 ## Home card

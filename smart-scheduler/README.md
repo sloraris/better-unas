@@ -249,7 +249,7 @@ you from outside. Recovery is then one command: `/persistent/better-unas/smart-s
 ## Alerts
 
 Set the webhook URL and format in Settings › Notifications (`text` for ntfy
-and most receivers, or `json`, `slack`, `discord`). These, `SEND_ALERTS`,
+and most receivers, or `json`, `slack`, `discord`, which sends embeds). These, `SEND_ALERTS`,
 `ALERT_REPEAT_HOURS` and the heartbeat URLs are shared by every tool and live
 in `/persistent/better-unas/better-unas.conf`; smart-scheduler reads them
 from there, and from its own `config` for any key `better-unas.conf` doesn't

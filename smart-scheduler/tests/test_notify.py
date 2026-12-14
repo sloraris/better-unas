@@ -101,7 +101,7 @@ class SharedSettingsTests(unittest.TestCase):
     def test_defaults_and_bad_values(self):
         c = self.config()
         self.assertEqual((c["WEBHOOK_URL"], c["WEBHOOK_FORMAT"], c["SEND_ALERTS"],
-                          c["ALERT_REPEAT_HOURS"]), ("", "text", ["prefail"], 72))
+                          c["ALERT_REPEAT_HOURS"]), ("", "text", ["prefail", "risk"], 72))
         self.write(self.core, "WEBHOOK_FORMAT=teams\n")
         c = self.config()
         self.assertEqual(c["WEBHOOK_FORMAT"], "text")
@@ -133,7 +133,7 @@ class AlertsTests(unittest.TestCase):
         a.flush()
         self.assertEqual(state["outbox"], [])
         (got,) = self.ep.requests
-        self.assertEqual(json.loads(got["body"])["content"].split("\n")[1], "Extended test failed.")
+        self.assertEqual(json.loads(got["body"])["embeds"][0]["description"], "Extended test failed.")
 
     def test_failed_send_keeps_the_outbox(self):
         self.ep.status = 503

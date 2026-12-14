@@ -2,7 +2,7 @@
 
 Is a drive at risk, and is an error count going up? Every 15 minutes it reads
 the signals below and keeps one verdict per drive. By default only Pre-fail
-is sent to the webhook. It only reads: it never starts a test or a check. The
+and At risk are sent to the webhook. It only reads: it never starts a test or a check. The
 designs are in [docs/drive-risk-design.md](../docs/drive-risk-design.md) and
 [docs/health-monitor-design.md](../docs/health-monitor-design.md).
 
@@ -33,7 +33,7 @@ A long test that makes no progress for 3 hours gets its own warning.
 ## What gets sent
 
 Pick what reaches the webhook in Settings › Notifications, under **Send alerts
-for**. Pre-fail is the only one ticked at first. The rest always shows in the
+for**. Pre-fail and At risk are ticked at first. The rest always shows in the
 Alerts tab:
 
 - **Pre-fail**, **At risk** and **Watch:** the verdicts above. At risk includes

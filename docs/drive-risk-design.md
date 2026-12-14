@@ -167,7 +167,7 @@ A swap check, a Drive health screen and markers on the Drives list were planned 
 
 ## What gets sent
 
-Only Pre-fail, unless more is ticked in Settings › Notifications. Watch and At risk show in the Alerts tab and in `better-unas health-monitor drive <n>`.
+Pre-fail and At risk, unless changed in Settings › Notifications. Watch shows in the Alerts tab and in `better-unas health-monitor drive <n>`.
 
 ## Stalled tests
 
