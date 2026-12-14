@@ -41,6 +41,11 @@ BTRFS_ERROR = ("corruption_errs",)          # a rise in these is an error, the r
 BTRFS_WORDS = {"write_io_errs": "write", "read_io_errs": "read", "flush_io_errs": "flush",
                "corruption_errs": "corruption", "generation_errs": "generation"}
 MD_BAD_STATES = ("inactive", "broken", "suspended")
+# md's sync_action while it compares every copy: "check" only counts mismatches,
+# "repair" also rewrites them. UniFi's own scrub is a repair (the kernel log
+# calls it "requested-resync"). "resync" and "recover" are md building or
+# rebuilding an array, which say nothing about mismatches.
+MD_SCRUBS = ("check", "repair")
 
 
 def drive_name(serial, r):
@@ -188,12 +193,15 @@ def _md(cfg, state, readings):
         r = readings[name]
         was = last.get(name)
         action = r.get("sync_action")
-        # A parity check that finished since the last sample: say what it found, once.
-        if was == "check" and action == "idle":
+        # A scrub that finished since the last sample: say what it found, once.
+        # Swap mirrors are left out: mismatches there are normal, since a page
+        # can change while it is being written to each copy.
+        if was in MD_SCRUBS and action == "idle" and r.get("data"):
             n = r.get("mismatch_cnt") or 0
             if n > 0:
+                fixed = " and rewrote them" if was == "repair" else ""
                 out.append(("raise", f"md:{name}:mismatch",
-                            f"Parity check on {name} found {n:,} mismatched sectors", "warning"))
+                            f"Parity check on {name} found {n:,} mismatched sectors{fixed}", "warning"))
             else:
                 out.append(("clear", f"md:{name}:mismatch", f"Parity check on {name} found no mismatches"))
         last[name] = action

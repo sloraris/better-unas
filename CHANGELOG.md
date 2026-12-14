@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- health-monitor: the result of a scrub UniFi starts is reported too. Only
+  checks were followed, and UniFi's scrub runs as a repair. Mismatches in swap
+  arrays no longer alert: they are normal there.
+
 ## v0.3.0 (2026-12-08)
 
 ### better-unas
