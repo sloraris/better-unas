@@ -51,7 +51,7 @@ sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
 import monitor  # noqa: E402  (lives next to this file)
 import risk  # noqa: E402
-from core.lib import notify, util  # noqa: E402
+from core.lib import areas, notify, util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
 NAME = "health-monitor"
@@ -339,6 +339,12 @@ def read_md(sys_block="/sys/block", swaps_path="/proc/swaps", mounts_path="/proc
     return out
 
 
+def area_testing_on():
+    """Does smart-scheduler run the short tests this tool asks for?"""
+    text = read_file(os.path.join(TOOL.home, "smart-scheduler", "config")) or ""
+    return scheduler_on() and not re.search(r"^TEST_FAILED_SECTORS=\W*(no|false|0|off)\b", text, re.M | re.I)
+
+
 def scheduler_on():
     """Is smart-scheduler installed and turned on? It starts a long test by
     itself when a counter rises."""
@@ -360,6 +366,7 @@ def read_all(state, t):
             "unifi": None if unifi is None else {s: d["reasons"] for s, d in unifi.items()},
             "kernel": read_kernel(drives, state), "layout": read_layout(drives), "io": read_io(drives),
             "boot": boot, "restarted": restarted, "scheduler": scheduler_on(),
+            "area_testing": area_testing_on(), "area_tests": areas.read_results(TOOL.home),
             "jobs": [{"label": w.label, "kind": w.kind, "start": w.start, "end": w.end} for w in TOOL.others_busy(t)]}
 
 
@@ -442,6 +449,7 @@ def cmd_run(cfg, args):
         else:
             timelines.setdefault(action[1], []).append(action[2])
     add_history(timelines, dry)
+    areas.publish(TOOL.base, NAME, {"drives": risk.wanted(state)}, t, dry)
     state["last"] = last_summary(readings, t)
     state["last_tick"] = t.isoformat()
     alerts.flush()

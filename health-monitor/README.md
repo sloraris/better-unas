@@ -28,6 +28,13 @@ count. At risk and Pre-fail stay until the drive leaves its bay or the verdict i
 cleared by hand. Each drive keeps a timeline of its last 500 events in
 `history/`, with what was running at the time.
 
+When the kernel log gives the failed sectors, smart-scheduler runs a short test
+of the area around them (its `TEST_FAILED_SECTORS` setting, on by default). The
+result is sent and goes in the timeline. A pass means the area can be read
+again; Watch still needs a full long test to clear. A failure says what can
+repair it, and the area is tested once more after that scrub or array check.
+health-monitor itself never starts a test.
+
 A long test that makes no progress for 3 hours gets its own warning.
 
 ## What it watches

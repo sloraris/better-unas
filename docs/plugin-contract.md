@@ -702,8 +702,8 @@ exec python3 "$(dirname "$0")/space_watch.py" install
 
 `install` creates `config` from `config.example`, removes the triggers and
 stops when `ENABLED=no`, writes `manifest.sha256` (every file in the folder
-except `config`, `state.json`, `.lock`, `busy.json`, the `history/` folder
-and caches; updates keep those too), heals the triggers, runs
+except `config`, `state.json`, `.lock`, `busy.json`, `areas.json`, the
+`history/` folder and caches; updates keep those too), heals the triggers, runs
 the tool's self-check and prints what the tool asks for. Self-healing
 rewrites triggers only while the folder matches that manifest.
 

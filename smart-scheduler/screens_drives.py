@@ -10,7 +10,8 @@ A list of the SMART-capable drives, and Enter on one for its details:
 
 Actions, on the list and in the details:
 
-  t  run a test now (then e extended / k quick). check_run_now's checks are
+  t  run a test now (then e extended, k quick, a around failed sectors, s the areas
+     scrubs don't read). check_run_now's checks are
      shown first; blocking ones stop it, overridable ones need a second confirm
   z  snooze ("not before <date>"), u  remove the snooze
   x  exclude the drive, or include it again
@@ -438,7 +439,8 @@ class Actions:
         if self.prompt:
             return self.prompt[1].keys()
         if self.picking:
-            return [("e", "extended"), ("k", "quick"), ("Esc", "cancel")]
+            return [("e", "extended"), ("k", "quick"), ("a", "around errors"), ("s", "outside scrubs"),
+                    ("Esc", "cancel")]
         out = [("t", "test"), ("z", "snooze"), ("x", "include" if (drive or {}).get("excluded") else "exclude"),
                ("i", "interval")]
         return out + ([("u", "unsnooze")] if (drive or {}).get("snooze") else [])
@@ -455,8 +457,9 @@ class Actions:
             return True
         if self.picking:
             d, self.picking = self.picking, None
-            if k in ("e", "k"):
-                self.run_test(d, "extended" if k == "e" else "quick")
+            kinds = {"e": "extended", "k": "quick", "a": "around-errors", "s": "outside-scrubs"}
+            if k in kinds:
+                self.run_test(d, kinds[k])
             return True
         if drive is None or k not in ("t", "z", "u", "x", "i"):
             return False
@@ -498,7 +501,7 @@ class Actions:
             field.render(c.sub(y, x, 1, max(1, c.width - x - 1)))
         elif self.picking:
             c.fill(y, 0, 1, c.width)
-            c.text(y, 1, f"Run which test on Drive {self.picking['slot']}?  e extended  k quick  Esc cancel",
+            c.text(y, 1, f"Test Drive {self.picking['slot']}:  e extended  k quick  a around errors  s outside scrubs",
                    bold=True)
 
     # ------------------------------------------------------------ helpers
@@ -526,7 +529,7 @@ class Actions:
         checks = ctx.run_slow(lambda: actions.check_run_now(d["slot"], kind, cfg=cfg, t=ctx.now()),
                               "Checking whether a test can start")
         hard, soft = actions.blocking(checks), actions.overridable(checks)
-        what = f"{'an' if kind == 'extended' else 'a'} {kind} test on {self.label(d)}"
+        what = f"{actions.NAMES[kind]} on {self.label(d)}"
         if hard:
             ctx.message(f"Can't start {what}: " + "; ".join(c.reason for c in hard) + ".", "bad")
             ctx.push(ChecksScreen(ctx, f"Can't start {what}", checks))

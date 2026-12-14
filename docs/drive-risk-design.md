@@ -162,6 +162,10 @@ All read-only, every 15 minutes. Sleeping drives are skipped.
 ## What it does
 
 - **By itself:** nothing but read. smart-scheduler already starts a long test when a counter rises. Without smart-scheduler, the `Next step` line says to run one.
+- **Through smart-scheduler, on by default:** a short selective test about 1 GiB either side of new failed sectors. health-monitor asks for it in `areas.json` and smart-scheduler answers in its own (`core/lib/areas.py`). It starts at least 15 minutes after the error, with no test, scrub, array check or backup running. It only reads.
+  - Passes: the area can be read again. The verdict stays until a long test passes.
+  - Fails: the message says what can repair it: a UniFi scrub for data, an array check for swap. The area is tested once more after that array is checked, then not again.
+  - A test may stop at the first bad sector, so a failure doesn't say how many there are.
 - **With your confirmation:** an md check of the swap array, offered when bad sectors are in swap or can't be placed. UniFi's scrubs don't cover swap. The confirmation says that it rewrites unreadable sectors from the other drives, and that UniFi may flag the drive for the read errors. It is refused while the array is degraded or busy.
 
 ## Stalled tests
@@ -198,4 +202,5 @@ A long test with no progress for 3 hours (longer on drives whose long test takes
 
 - `sync_action` during a UniFi scrub
 - what UniFi's API reports for a flagged drive
+- that a selective test stays inside its areas and is logged with the failing sector
 - that reading the drive's logs every 15 minutes doesn't disturb a running test
