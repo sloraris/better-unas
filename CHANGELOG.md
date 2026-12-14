@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2026-12-14)
 
 Fewer features and fewer messages.
+
+**Before updating:** a heartbeat URL set on one tool is no longer pinged. If
+that is the only one set, put it in Settings › Notifications.
+
+### better-unas
 
 - **Choose which alerts are sent** (Settings › Notifications, "Send alerts
   for"). Pre-fail and At risk are on by default: a drive to replace now or
@@ -14,42 +19,47 @@ Fewer features and fewer messages.
   fact.
 - The heartbeat reports a failure for problems with better-unas itself and for
   the kinds of alert that are ticked.
-- smart-scheduler: drives are tested every 180 days by default, not 90. An
-  existing install keeps the interval in its config.
-- Removed, and ignored if still in a config:
-  - snoozing a single drive. Snoozing a day, maintenance windows and excluding
-    a drive stay. Drive snoozes still set end with this update.
-  - the shorter intervals for old drives and drives with warning signs. A
-    count that rises still makes a drive due at once, and a drive can still be
-    given its own interval.
-  - the upload speed and default length of a UniFi backup. One without history
-    is taken to last 4 hours.
-  - health-monitor's array state alerts. UniFi sends its own.
-  - each tool's own heartbeat URLs. They all ping the shared ones.
+- Each tool's own heartbeat URLs are gone. Every tool pings the shared ones.
+- Settings that were removed are ignored if a config still has them.
 
-- smart-scheduler: tests carry on when UniFi marks a pool "at risk" over one
-  drive, as long as the kernel reports every data array complete and idle.
-  Until now this blocked every test, including the flagged drive's own.
-- smart-scheduler: a long test that passes in under half the drive's own time
-  estimate doesn't count. It sends a warning and the test is retried.
-- smart-scheduler: a failed-test alert clears once a later long test passes.
-  It used to stay open for good.
-- smart-scheduler: the Drive page and the Calendar also show tests started
-  outside UniFi Drive, from the drive's own log. A full one counts toward the
-  schedule. One that was stopped or too short is shown, marked as such, and
-  doesn't count. Selective tests are listed as well.
-- smart-scheduler: a cancelled test shows as stopped, not failed, and its
-  alert says so. It is still retried after 7 days.
-- health-monitor: one verdict per drive (Watch, At risk or Pre-fail) replaces
-  the separate SMART counter alerts. Each message says what was found, the
-  drive's and the array's health, what was running at the time, and what
-  comes next. Alerts already open are taken over.
-- health-monitor: a timeline per drive, kept through updates, and the commands
+### smart-scheduler
+
+- Drives are tested every 180 days by default, not 90. An existing install
+  keeps the interval in its config.
+- Tests carry on when UniFi marks a pool "at risk" over one drive, as long as
+  the kernel reports every data array complete and idle. Until now this
+  blocked every test, including the flagged drive's own.
+- A long test that passes in under half the drive's own time estimate doesn't
+  count. It raises an alert and the test is retried.
+- A failed-test alert clears once a later long test passes. It used to stay
+  open for good.
+- The Drive page and the Calendar also show tests started outside UniFi Drive,
+  from the drive's own log. A full one counts toward the schedule. One that
+  was stopped or too short is shown, marked as such, and doesn't count.
+  Selective tests are listed as well.
+- A cancelled test shows as stopped, not failed, and its alert says so. It is
+  still retried after 7 days.
+- Removed: snoozing a single drive. Snoozing a day, maintenance windows and
+  excluding a drive stay. Drive snoozes still set end with this update.
+- Removed: the shorter intervals for old drives and drives with warning signs.
+  A count that rises still makes a drive due at once, and a drive can still be
+  given its own interval.
+- Removed: the upload speed and default length of a UniFi backup. One without
+  history is taken to last 4 hours.
+
+### health-monitor
+
+- One verdict per drive (Watch, At risk or Pre-fail) replaces the separate
+  SMART counter alerts. Each message says what was found, the drive's and the
+  array's health, what was running at the time, and what comes next. Alerts
+  already open are taken over.
+- A timeline per drive, kept through updates, and the commands
   `better-unas health-monitor drive <n>` and `clear <n>`.
-- health-monitor: a warning when a long test stops making progress.
-- health-monitor: the result of a scrub UniFi starts is reported too. Only
-  checks were followed, and UniFi's scrub runs as a repair. Mismatches in swap
-  arrays no longer alert: they are normal there.
+- An alert when a long test stops making progress.
+- The result of a scrub UniFi starts is reported too. Only checks were
+  followed, and UniFi's scrub runs as a repair. Mismatches in swap arrays no
+  longer alert: they are normal there.
+- Removed: array state alerts. UniFi sends its own.
 
 ## v0.3.0 (2026-12-08)
 
