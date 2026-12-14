@@ -156,6 +156,13 @@ class CheckTests(Base):
         self.fake.storage["pools"][0]["status"] = "degraded"
         self.assertEqual(self.codes(), [("pool", False)])
 
+    def test_at_risk_pool_with_complete_arrays_does_not_block(self):
+        self.fake.storage["pools"][0]["status"] = "atRisk"
+        patch(self, ss, "read_arrays", lambda: [{"name": "md3", "degraded": 0, "action": "idle"}])
+        self.assertEqual(self.codes(), [])
+        patch(self, ss, "read_arrays", lambda: [{"name": "md3", "degraded": 1, "action": "idle"}])
+        self.assertEqual(self.codes(), [("pool", False)])
+
     def test_resyncing_raid_blocks(self):
         self.fake.storage["pools"][0]["raidGroups"] = [{"currentProtection": 0, "expectedProtection": 1}]
         self.assertEqual(self.codes(), [("pool", False)])

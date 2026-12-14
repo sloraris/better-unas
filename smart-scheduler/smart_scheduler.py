@@ -38,6 +38,7 @@ ships in the UniFi OS firmware image and UniFi's base packages depend on it.
 import argparse
 import concurrent.futures
 import datetime as dt
+import glob
 import json
 import os
 import re
@@ -340,6 +341,29 @@ def self_test_progress(device):
     return read_smart(device, ())[2]
 
 
+def read_arrays(root="/sys/block", swaps="/proc/swaps"):
+    """[{"name", "degraded", "action"}] for the md arrays that hold data, from
+    the kernel. Swap arrays are left out; a value that can't be read is None."""
+    def text(path):
+        try:
+            with open(path) as f:
+                return f.read()
+        except OSError:
+            return ""
+    swap = {os.path.basename(line.split()[0]) for line in text(swaps).splitlines()[1:] if line.split()}
+    out = []
+    for path in sorted(glob.glob(os.path.join(root, "md*", "md"))):
+        name = os.path.basename(os.path.dirname(path))
+        # Linear and RAID 0 arrays have no redundancy, so the kernel gives them no sync state.
+        level = text(os.path.join(path, "level")).strip()
+        if name in swap or level in ("linear", "raid0"):
+            continue
+        degraded = text(os.path.join(path, "degraded")).strip()
+        out.append({"name": name, "degraded": int(degraded) if degraded.isdigit() else None,
+                    "action": text(os.path.join(path, "sync_action")).strip() or None})
+    return out
+
+
 def get_storage():
     status, data = api("GET", "/storage")
     if status == 404:
@@ -355,6 +379,7 @@ def get_storage():
         missing += [f"pools[].{k}" for k in pool_keys if k not in p]
     if missing:
         raise ApiError("shape", "storage response is missing " + ", ".join(sorted(set(missing))))
+    data["arrays"] = read_arrays()
     return data
 
 
@@ -457,7 +482,7 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
             if failed:
                 raise failed
             yielded = yielded_ids(state, serial)
-            history = [h for h in fetched if str(h.get("id")) not in yielded]
+            history = planner.mark_short([h for h in fetched if str(h.get("id")) not in yielded], minutes)
             info["history"] = history
             alerts.clear(f"history:{serial}")
         except ApiError as e:
@@ -486,11 +511,19 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
                 continue
             state["reported_tests"].append(key)
             del state["reported_tests"][:-500]
-            if not is_good(h):
+            if h.get("short"):
+                alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
+                                             "ended too soon to have read the whole drive, so its pass doesn't "
+                                             f"count. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning")
+            elif not is_good(h):
                 alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
                                              f"ended {h.get('status')}/{h.get('result')} at {h.get('finishedAt')}.")
             elif cfg["NOTIFY_SUCCESS"]:
                 alerts.info(f"Extended SMART test on Drive {slot} ({serial}) passed.")
+
+        if report and finished and is_good(finished[0]):
+            for key in [k for k in alerts.active if k.startswith(f"test:{serial}:")]:
+                alerts.clear(key, f"Drive {slot} ({serial}): a later extended SMART test passed.")
 
         rose = planner.rise_state(history, attrs, baseline, ds.get("rose"), t)
         if report:

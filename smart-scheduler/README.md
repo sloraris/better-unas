@@ -44,7 +44,9 @@ The most urgent due drive gets a test only when all of these hold:
 - the time is inside `START_WINDOW` (00:00–05:00 by default), and tonight's test hasn't started yet
   (an urgent test skips this and the next rule, see below)
 - no other SMART test is running
-- every pool is fully operational: not degraded, rebuilding, resyncing or scrubbing
+- no pool is degraded, rebuilding, resyncing or scrubbing. UniFi calls a whole pool "at risk"
+  when it flags one drive; tests carry on then, as long as the kernel reports every data array
+  complete and idle
 - the test, at the drive's own estimated length × 1.5, would end at least 2 hours before the next scheduled scrub
 - the test would stay clear of UniFi Drive's scheduled backup and replication tasks (see below)
 - the drive isn't busy (more than 20 MB/s of reads and writes)
@@ -56,6 +58,10 @@ assuming every test passes, and any night skipped because of a scrub or a
 backup task, followed by the backup tasks it avoids. The plan
 comes from `planner.py`, the same code the hourly run uses to decide whether to
 start a test, so the two always agree as long as nothing on the NAS changes.
+
+A long test that passes in under half the drive's own estimate can't have read
+the whole drive. It doesn't count: it sends a warning, and the drive is
+retried after `RETRY_FAILED_DAYS`, like a failed test.
 
 ### Urgent tests
 
@@ -127,7 +133,7 @@ take the same lock as the hourly run, so they never collide with it.
 unless you say quick), as the same account the hourly run uses. It first lists
 anything in the way. A busy drive, a scrub or UniFi backup the test would run
 into, or being outside `START_WINDOW` stops it unless you add `--override`. A
-test already running on any drive, an unhealthy or resyncing pool, a drive that
+test already running on any drive, a degraded or resyncing pool, a drive that
 can't run SMART tests, or Drive refusing the account always stops it.
 
 `exclude` / `include <drive|serial>` add or remove a drive in `EXCLUDE_SERIALS`,

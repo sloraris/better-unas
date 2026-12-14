@@ -104,8 +104,28 @@ def is_running(test):
     return not test.get("finishedAt") or str(test.get("status", "")).lower() in RUNNING_STATUSES
 
 
+TOO_SHORT = 0.5     # a pass in under this much of the drive's own estimate didn't read it all
+
+
+def mark_short(history, minutes):
+    """The history with `short` set on each extended test that passed too soon
+    to have read the whole drive. Without an estimate or both times, none is."""
+    def short(h):
+        start, end = parse_time(h.get("createdAt")), parse_time(h.get("finishedAt"))
+        return (minutes and start and end and str(h.get("type")).lower() == "extended" and not is_running(h)
+                and is_good(h) and dt.timedelta(0) < end - start < dt.timedelta(minutes=minutes * TOO_SHORT))
+    return [dict(h, short=True) if short(h) else h for h in history]
+
+
+def outcome(test):
+    """"running", "passed", "too short" or "failed"."""
+    if is_running(test):
+        return "running"
+    return "passed" if is_good(test) else "too short" if test.get("short") else "failed"
+
+
 def is_good(test):
-    return str(test.get("status")).lower() == "successful" and str(test.get("result")).lower() == "optimal"
+    return not test.get("short") and str(test.get("status")).lower() == "successful" and str(test.get("result")).lower() == "optimal"
 
 
 RUNNING_STATUSES = {"running", "inprogress", "in_progress", "pending", "queued", "testing"}
@@ -196,7 +216,8 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
 
     if latest is not None and not is_good(latest):
         due = parse_time(latest["finishedAt"]) + dt.timedelta(days=cfg["RETRY_FAILED_DAYS"])
-        reason, cause = f"retrying: last test ended {latest.get('status')}/{latest.get('result')}", "retry"
+        reason, cause = ("retrying: last test passed too soon to have read the whole drive" if latest.get("short")
+                         else f"retrying: last test ended {latest.get('status')}/{latest.get('result')}"), "retry"
     elif last_good is None:
         due, reason, cause = t, "never tested; first test sets a baseline", "baseline"
     elif increased:
@@ -314,16 +335,48 @@ def blocking_windows(cfg, storage, until, extra=(), whole_night=False):
 # --------------------------------------------------------------------------- the gate
 
 def pool_problem(storage):
+    """Why the pools rule out a test now, or None.
+
+    UniFi calls a whole pool "atRisk" when it flags one drive. A long test
+    only reads, and is how that drive gets checked, so then the arrays decide:
+    storage["arrays"], from the kernel. If they can't be read, it blocks."""
     for p in storage["pools"]:
         name = p.get("number", p["id"])
-        if p.get("status") != "fullyOperational":
+        groups = p.get("raidGroups") or []
+        if p.get("status") == "atRisk":
+            problem = ("a RAID group is resyncing" if any(rg.get("progress") for rg in groups)
+                       else array_problem(storage.get("arrays")))
+            if problem:
+                return f"pool {name} is at risk{_flagged(storage, p)} and {problem}"
+        elif p.get("status") != "fullyOperational":
             return f"pool {name} is {p.get('status')}"
-        for rg in p.get("raidGroups") or []:
-            if rg.get("currentProtection", 1) < rg.get("expectedProtection", 0) or rg.get("progress"):
-                return f"pool {name} RAID group is degraded or resyncing"
+        elif any(rg.get("currentProtection", 1) < rg.get("expectedProtection", 0) or rg.get("progress")
+                 for rg in groups):
+            return f"pool {name} RAID group is degraded or resyncing"
         if (p.get("dataScrubbing") or {}).get("status", "idle") != "idle":
             return f"pool {name} is scrubbing"
     return None
+
+
+def array_problem(arrays):
+    """What is wrong with the data arrays, or None when all are complete and idle."""
+    if not arrays:
+        return "the arrays' state can't be read"
+    for a in arrays:
+        if a["degraded"] is None or a["action"] is None:
+            return f"the state of array {a['name']} can't be read"
+        if a["degraded"]:
+            return f"array {a['name']} is degraded"
+        if a["action"] not in ("idle", "frozen"):
+            return f"array {a['name']} is being {'checked' if a['action'] in ('check', 'repair') else 'rebuilt'}"
+    return None
+
+
+def _flagged(storage, pool):
+    """" (UniFi flags Drive 7)", the drives behind an at-risk pool."""
+    slots = [str(d.get("slotId")) for d in storage.get("disks") or []
+             if d.get("poolId") == pool["id"] and (d.get("riskReasons") or d.get("state") not in (None, "optimal"))]
+    return f" (UniFi flags Drive {', '.join(slots)})" if slots else ""
 
 
 def gate(cfg, storage, running, starts_tonight, t):

@@ -10,8 +10,10 @@ import datetime as dt
 import importlib.util
 import json
 import os
+import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("ss", os.path.join(HERE, "..", "smart_scheduler.py"))
@@ -234,6 +236,71 @@ class SchedulingTests(unittest.TestCase):
         self.fake.storage["pools"][0]["status"] = "degraded"
         drives = list(self.drives().values())
         self.assertIn("degraded", ss.start_gate(self.cfg, self.fake.storage, drives, self.state, NIGHT))
+
+    def test_at_risk_pool_is_judged_by_its_arrays(self):
+        pool = self.fake.storage["pools"][0]
+        pool["status"] = "atRisk"
+        next(d for d in self.fake.storage["disks"] if d["slotId"] == "6")["riskReasons"] = ["errors"]
+
+        def problem(*arrays):
+            return ss.planner.pool_problem(dict(self.fake.storage, arrays=[
+                {"name": n, "degraded": d, "action": a} for n, d, a in arrays]))
+        self.assertIsNone(problem(("md3", 0, "idle")))
+        self.assertEqual(problem(("md3", 1, "idle")), "pool 2 is at risk (UniFi flags Drive 6) and array md3 is degraded")
+        self.assertIn("is being rebuilt", problem(("md3", 0, "recover")))
+        self.assertIn("is being checked", problem(("md3", 0, "repair")))
+        self.assertIn("can't be read", problem(("md3", None, "idle")))
+        self.assertIn("can't be read", problem())
+        pool["raidGroups"][0]["progress"] = 12
+        self.assertIn("resyncing", problem(("md3", 0, "idle")))
+
+    def test_arrays_from_the_kernel(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        for name, values in (("md0", {"level": "raid1", "degraded": 5, "sync_action": "idle"}),
+                             ("md1", {"level": "raid0"}), ("md2", {"level": "raid1", "sync_action": "idle"}),
+                             ("md3", {"level": "raid6", "degraded": 0, "sync_action": "check"})):
+            os.makedirs(os.path.join(d, name, "md"))
+            for k, v in values.items():
+                with open(os.path.join(d, name, "md", k), "w") as f:
+                    f.write(f"{v}\n")
+        swaps = os.path.join(d, "swaps")
+        with open(swaps, "w") as f:
+            f.write("Filename Type Size Used Priority\n/dev/md0 partition 1 0 -2\n")
+        self.assertEqual(ss.read_arrays(d, swaps), [{"name": "md2", "degraded": None, "action": "idle"},
+                                                    {"name": "md3", "degraded": 0, "action": "check"}])
+
+    def test_a_pass_that_was_too_short_does_not_count(self):
+        mark = lambda created, finished, minutes=571, **kw: ss.planner.outcome(ss.planner.mark_short(
+            [dict(ext(1, "successful", "optimal", finished, created), **kw)], minutes)[0])
+        start = "2026-11-20T10:31:00-07:00"
+        self.assertEqual(mark(start, "2026-11-20T12:20:00-07:00"), "too short")
+        self.assertEqual(mark(start, "2026-11-20T16:00:00-07:00"), "passed")
+        self.assertEqual(mark(start, "2026-11-20T12:20:00-07:00", None), "passed")       # no estimate
+        self.assertEqual(mark(start, "2026-11-20T10:33:00-07:00", type="quick"), "passed")
+        self.assertEqual(mark(start, start), "passed")                                   # no real length
+
+    def test_a_short_pass_warns_and_retries(self):
+        self.fake.history["4"] = [ext(9, "successful", "optimal", "2026-11-20T10:40:00-07:00",
+                                      "2026-11-20T10:31:00-07:00")]
+        for name, fake in (("read_smart", lambda dev, ids: (571, {}, None)),
+                           ("serial_to_device", lambda: {"SERIAL4": "/dev/sdx"})):
+            p = mock.patch.object(ss, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+        alerts = ss.Alerts(self.cfg, self.state, True)
+        d = next(d for d in ss.evaluate_drives(self.cfg, self.fake.storage, "u", self.state, alerts)
+                 if d["serial"] == "SERIAL4")
+        self.assertEqual(d["cause"], "retry")
+        self.assertIsNone(d["last"])
+        self.assertIn("too soon", d["reason"])
+        self.assertEqual(alerts.active["test:SERIAL4:9"]["level"], "warning")
+        self.assertIn("doesn't count", alerts.active["test:SERIAL4:9"]["msg"])
+        # A later test that really passes closes it.
+        self.fake.history["4"].insert(0, ext(10, "successful", "optimal", "2026-11-21T12:00:00-07:00",
+                                             "2026-11-21T01:00:00-07:00"))
+        ss.evaluate_drives(self.cfg, self.fake.storage, "u", self.state, alerts)
+        self.assertNotIn("test:SERIAL4:9", alerts.active)
 
     def test_scrub_avoidance(self):
         at = lambda *a: dt.datetime(*a, tzinfo=TZ)

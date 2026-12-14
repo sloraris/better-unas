@@ -100,10 +100,11 @@ def summary(ctx):
                   key=lambda x: x["end"] or x["start"])
     if done:
         x = done[-1]
-        passed = x["outcome"] == "passed"
+        passed, short = x["outcome"] == "passed", x["outcome"] == "too short"
         items.append({"label": "Last result",
                       "value": f"{x['outcome']}, Drive {x['slot']}, {(x['end'] or x['start']):%a %d %b}",
-                      "tone": "good" if passed else "bad", "status": "ok" if passed else "failed",
+                      "tone": "good" if passed else "warn" if short else "bad",
+                      "status": "ok" if passed else "warning" if short else "failed",
                       "target": f"Drives:{x['serial']}", "target_label": f"Drive {x['slot']}"})
     scrubs = sorted((d, b) for d, v in data["days"].items() for b in v["blocks"]
                     if b["kind"] == "scrub" and not b["past"] and d >= t.date())
@@ -116,7 +117,7 @@ def summary(ctx):
         more = f" (+{len(data['snoozes']) - 1})" if len(data["snoozes"]) > 1 else ""
         items.append({"label": "Snoozed", "value": f"Drive {z['slot']} until {z['until']:%a %d %b}{more}",
                       "tone": "normal"})
-    level = "warn" if data["problems"] or any(x["outcome"] == "failed" for x in done[-1:]) else "ok"
+    level = "warn" if data["problems"] or any(x["outcome"] in ("failed", "too short") for x in done[-1:]) else "ok"
     return {"state": level, "headline": headline, "items": items[:6]}
 
 

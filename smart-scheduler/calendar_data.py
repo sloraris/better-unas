@@ -127,8 +127,7 @@ def read_all(ss, ctx):
                 continue
             start = start.astimezone(tz)
             end = planner.parse_time(h.get("finishedAt"))
-            outcome = ("running" if planner.is_running(h) else
-                       "passed" if planner.is_good(h) else "failed")
+            outcome = planner.outcome(h)
             day(_night(planner, cfg, start))["tests"].append({
                 "slot": d["slot"], "serial": d["serial"], "model": d.get("model", "?"),
                 "start": start, "end": end.astimezone(tz) if end else None, "outcome": outcome,
@@ -220,7 +219,7 @@ def read_all(ss, ctx):
 # docs/tui-style.md §10 (Calendar) and §8: drive chips are a status glyph plus
 # the slot number; "No test tonight" reasons start with what blocks it.
 
-KIND = {"passed": "ok", "failed": "failed", "running": "running"}
+KIND = {"passed": "ok", "too short": "warning", "failed": "failed", "running": "running"}
 EMPTY = {"tests": [], "planned": [], "skipped": [], "blocks": []}
 LEGEND = [("planned", "planned"), ("ok", "passed"), ("failed", "failed"), ("running", "running"),
           ("scrub", "scrub"), ("backup", "backup")]
@@ -244,7 +243,7 @@ def _pct_done(left):
 
 def test_text(x):
     """'extended test running, 80% done, started 00:10' and the like."""
-    word = {"passed": "passed", "failed": "failed", "running": "running"}[x["outcome"]]
+    word = "ended too soon to count" if x["outcome"] == "too short" else x["outcome"]
     pct = _pct_done(x.get("left")) if x["outcome"] == "running" else None
     if x.get("outside"):
         return "test running outside UniFi Drive" + (f", {pct}% done" if pct is not None else "")

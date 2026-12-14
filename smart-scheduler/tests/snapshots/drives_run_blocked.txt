@@ -7,9 +7,9 @@
     BLOCKS        a SMART test is already running on Drive 1
     can override  drive busy (160128 KB/s)
 
-  A running test, an unhealthy pool, or a drive or identity problem always
-  blocks; fix that first. A busy drive, a coming scrub or backup, or the
-  start window can be overridden with a second confirm.
+  A running test, a degraded or rebuilding array, or a drive or identity
+  problem always blocks; fix that first. A busy drive, a coming scrub or
+  backup, or the start window can be overridden with a second confirm.
 
 
 
