@@ -21,7 +21,7 @@ T0 = dt.datetime(2026, 12, 12, 13, 45, tzinfo=TZ)
 H, D = dt.timedelta(hours=1), dt.timedelta(days=1)
 CFG = {"WATCH_ATTRIBUTES": [5, 187, 197, 198], "RISE_ERROR_JUMP": 10, "QUIET_DAYS": 7,
        "EXCLUDE_SERIALS": [], "PREFAIL_MARGIN": 10, "PREFAIL_S5": 100, "PREFAIL_S187": 10,
-       "PREFAIL_S197": 10, "PREFAIL_S198": 100, "MD_STATE_ALERTS": False}
+       "PREFAIL_S197": 10, "PREFAIL_S198": 100}
 SERIALS = [f"SER{n}" for n in range(1, 8)]
 LAYOUT = [{"start": 2048, "size": 1048576, "array": None},
           {"start": 2097152, "size": 4194304, "array": "md0"},

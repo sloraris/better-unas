@@ -66,8 +66,7 @@ class Schema(unittest.TestCase):
 
     def test_essentials(self):
         self.assertEqual([f["key"] for f in P.essential_fields(SCHEMA)],
-                         ["INTERVAL_DAYS", "WARN_INTERVAL_DAYS", "OLD_INTERVAL_DAYS",
-                          "START_WINDOW"])
+                         ["INTERVAL_DAYS", "START_WINDOW"])
 
     def test_defaults_come_from_the_schema(self):
         self.assertEqual(ss.DEFAULTS, S.defaults(SCHEMA))
@@ -144,13 +143,13 @@ class ConfigLoader(unittest.TestCase):
             "DURATION_FACTOR": "value must be at most 10",
         })
         self.assertIn("INTERVAL_DAYS: value must be at least 1", c.errors)
-        self.assertEqual((c["INTERVAL_DAYS"], c["MAX_CONCURRENT"], c["DRIVE_USER"]), (90, 1, ""))
+        self.assertEqual((c["INTERVAL_DAYS"], c["MAX_CONCURRENT"], c["DRIVE_USER"]), (180, 1, ""))
         self.assertEqual(c.window, (dt.time(0), dt.time(5)))
         self.assertEqual(c["DURATION_FACTOR"], 1.5)
 
     def test_values_are_canonical(self):
-        c = self.config('NOTIFY_SUCCESS=TRUE\nWARN_ATTRIBUTES= 5, 187\nEXCLUDE_SERIALS="A1, B2"\n')
-        self.assertTrue(c["NOTIFY_SUCCESS"])
+        c = self.config('BACKUP_AVOID=TRUE\nWARN_ATTRIBUTES= 5, 187\nEXCLUDE_SERIALS="A1, B2"\n')
+        self.assertTrue(c["BACKUP_AVOID"])
         self.assertEqual(c.values["WARN_ATTRIBUTES"], "5,187")
         self.assertEqual(set(c["EXCLUDE_SERIALS"]), {"A1", "B2"})
         self.assertEqual(c.typed["WARN_ATTRIBUTES"], [5, 187])
@@ -174,7 +173,7 @@ class Writer(unittest.TestCase):
         new = S.apply_edits(text, {"INTERVAL_DAYS": "45", "DRIVE_USER": "ops",
                                    "START_WINDOW": "22:00-04:00", "BACKUP_AVOID": False}, SCHEMA)
         self.assertEqual(sorted(changed_lines(text, new)), sorted([
-            ("INTERVAL_DAYS=90", "INTERVAL_DAYS=45"),
+            ("INTERVAL_DAYS=180", "INTERVAL_DAYS=45"),
             ("DRIVE_USER=", "DRIVE_USER=ops"),
             ("START_WINDOW=00:00-05:00", "START_WINDOW=22:00-04:00"),
             ("BACKUP_AVOID=yes", "BACKUP_AVOID=no"),
@@ -212,17 +211,17 @@ class Writer(unittest.TestCase):
                          "# Healthy drive.\nMAX_CONCURRENT=2\n")
 
     def test_new_key_goes_after_its_group_neighbour(self):
-        text = EXAMPLE.replace("OLD_DRIVE_HOURS=43800\n", "")
-        new = S.apply_edits(text, {"OLD_DRIVE_HOURS": "50000"}, SCHEMA)
-        self.assertEqual(new, EXAMPLE.replace("OLD_DRIVE_HOURS=43800", "OLD_DRIVE_HOURS=50000"))
+        text = EXAMPLE.replace("MAX_STARTS_PER_NIGHT=1\n", "")
+        new = S.apply_edits(text, {"MAX_STARTS_PER_NIGHT": "3"}, SCHEMA)
+        self.assertEqual(new, EXAMPLE.replace("MAX_STARTS_PER_NIGHT=1", "MAX_STARTS_PER_NIGHT=3"))
 
     def test_new_first_key_goes_above_the_next_ones_comment(self):
-        text = EXAMPLE.replace("INTERVAL_DAYS=90\n", "")
+        text = EXAMPLE.replace("INTERVAL_DAYS=180\n", "")
         new = S.apply_edits(text, {"INTERVAL_DAYS": "45"}, SCHEMA)
         heading = "# --- How often each drive gets an extended test ------------------------------\n"
-        # "# Healthy drive." now runs straight into the next setting's comment, so the
+        # Its comment now runs straight into the next setting's comment, so the
         # block can't be split; the key goes above it, just under the heading.
-        self.assertIn(heading + "INTERVAL_DAYS=45\n# Healthy drive.\n# Drive with warning signs", new)
+        self.assertIn(heading + "INTERVAL_DAYS=45\n# A drive whose", new)
 
     def test_new_key_under_its_heading(self):
         text = "ENABLED=yes\n\n# --- UniFi backups and replication ---\n# (nothing set yet)\n\n# --- Other ---\nX=1\n"
@@ -241,7 +240,7 @@ class Writer(unittest.TestCase):
         text = EXAMPLE.replace("\n", "\r\n").replace("RETRY_FAILED_DAYS=7\r\n", "")
         new = S.apply_edits(text, {"RETRY_FAILED_DAYS": "3", "INTERVAL_DAYS": "45"}, SCHEMA)
         self.assertNotIn("\n", new.replace("\r\n", ""))
-        self.assertIn("OLD_DRIVE_HOURS=43800\r\nRETRY_FAILED_DAYS=3\r\n", new)
+        self.assertIn("INTERVAL_DAYS=45\r\nRETRY_FAILED_DAYS=3\r\n", new)
 
     def test_invalid_values_are_refused_per_field(self):
         with self.assertRaises(S.ValidationError) as cm:
@@ -291,7 +290,7 @@ class Save(unittest.TestCase):
         with open(self.path) as f:
             text = f.read()
         self.assertEqual(text, (EXAMPLE + "# mine\nLEGACY=1\n")
-                         .replace("INTERVAL_DAYS=90", "INTERVAL_DAYS=45")
+                         .replace("INTERVAL_DAYS=180", "INTERVAL_DAYS=45")
                          .replace("MAX_CONCURRENT=1", "MAX_CONCURRENT=2"))
         c = ss.Config(self.path)
         self.assertEqual((c["INTERVAL_DAYS"], c["MAX_CONCURRENT"]), (45, 2))

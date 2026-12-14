@@ -181,23 +181,6 @@ class Readers(unittest.TestCase):
             self.assertEqual(sorted(hm.bay_drives()), ["SER1", "SER2", "SER5"])   # SATA only, no numbers
 
 
-class Heartbeat(unittest.TestCase):
-    def cfg(self, **kw):
-        base = {"HEARTBEAT_URL": "https://hc/shared", "HEARTBEAT_FAIL_URL": "https://hc/shared/fail",
-                "OWN_HEARTBEAT_URL": "", "OWN_HEARTBEAT_FAIL_URL": ""}
-        base.update(kw)
-        return base
-
-    def test_shared_pair_by_default(self):
-        self.assertEqual(hm.heartbeat_urls(self.cfg()), ("https://hc/shared", "https://hc/shared/fail"))
-
-    def test_own_pair_wins_whole(self):
-        self.assertEqual(hm.heartbeat_urls(self.cfg(OWN_HEARTBEAT_URL="https://hc/hm")), ("https://hc/hm", ""))
-        self.assertEqual(hm.heartbeat_urls(self.cfg(OWN_HEARTBEAT_URL="https://hc/hm",
-                                                    OWN_HEARTBEAT_FAIL_URL="https://hc/hm/fail")),
-                         ("https://hc/hm", "https://hc/hm/fail"))
-
-
 class Run(unittest.TestCase):
     """cmd_run with the NAS reads, triggers and pings faked."""
 
@@ -206,7 +189,8 @@ class Run(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         cfg_path = os.path.join(self.dir, "config")
         with open(cfg_path, "w") as f:
-            f.write("OWN_HEARTBEAT_URL=https://hc/hm\nOWN_HEARTBEAT_FAIL_URL=https://hc/hm/fail\n")
+            f.write("HEARTBEAT_URL=https://hc/hm\nHEARTBEAT_FAIL_URL=https://hc/hm/fail\n"
+                    "SEND_ALERTS=prefail,risk,data\n")
         self.cfg = hm.Config(cfg_path, core_path=os.path.join(self.dir, "better-unas.conf"))
         self.pings = []
         self.readings = {"smart": {"SER1": {"drive": 1, "asleep": False, "error": None,
@@ -225,6 +209,22 @@ class Run(unittest.TestCase):
         p = mock.patch.object(hm, "read_all", lambda state, t: self.readings)
         p.start()
         self.addCleanup(p.stop)
+
+    def test_alert_kinds_follow_the_verdict(self):
+        state = {"drives": {"A": {"incident": {"verdict": hm.risk.WATCH}}, "B": {"incident": {"verdict": hm.risk.AT_RISK}},
+                            "C": {"incident": {"verdict": hm.risk.PREFAIL}}, "D": {"incident": None}}}
+        self.assertEqual([hm.alert_kind(state, k) for k in (
+            "drive:A", "drive:B", "drive:C", "drive:D", "stall:A", "prefail:A", "btrfs:x:corruption_errs",
+            "md:md3:mismatch")], ["watch", "risk", "prefail", "watch", "watch", "risk", "data", "data"])
+
+    def test_array_alerts_from_earlier_versions_go_quietly(self):
+        at = "2026-11-22T14:00:00-07:00"
+        with open(os.path.join(self.dir, "state.json"), "w") as f:
+            json.dump({"alerts": {"md:md3:state": {"msg": "degraded", "level": "error", "sent": at, "since": at}}}, f)
+        self.run_once()
+        with open(os.path.join(self.dir, "state.json")) as f:
+            state = json.load(f)
+        self.assertEqual((state["alerts"], state["outbox"]), ({}, []))
 
     def run_once(self):
         with mock.patch("builtins.print"):
@@ -300,14 +300,13 @@ class Settings(unittest.TestCase):
         cfg = hm.Config(os.path.join(tempfile.gettempdir(), "no-such-hm-config"),
                         core_path=os.path.join(tempfile.gettempdir(), "no-such-core-config"))
         self.assertEqual(cfg["WATCH_ATTRIBUTES"], [5, 187, 197, 198])
-        self.assertFalse(cfg["MD_STATE_ALERTS"])
         self.assertEqual(cfg["QUIET_DAYS"], 7)
         self.assertEqual(cfg.errors, [])
 
 
 class FakeCtx:
     def __init__(self, **cfg):
-        self.values = {"ENABLED": True, "MD_STATE_ALERTS": False}
+        self.values = {"ENABLED": True}
         self.values.update(cfg)
 
     def config(self):
@@ -346,10 +345,7 @@ class Card(unittest.TestCase):
             ("Drives", "7 drives OK, 3 asleep"),
             ("btrfs", "no errors, 1 volume(s)"),
             ("Parity", "no mismatches found"),
-            ("Arrays", "alerts off (UNAS alerts on these)"),
             ("Last check", "Sun 22 Nov 14:15")])
-        on = self.plugin.summary(FakeCtx(MD_STATE_ALERTS=True))
-        self.assertEqual(on["items"][3]["value"], "md3 clean")
 
     def test_alerts_show_on_their_line(self):
         self.write({"last": self.LAST, "alerts": {

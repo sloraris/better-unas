@@ -62,7 +62,6 @@ When a file on the volume is damaged, scrub-repair finds it, finds a good copy i
 - General: Enabled, plus Mode (`stage`, `auto` or `alert`).
 - Sources: folder sources (paths), and whether to use UniFi's backups (on).
 - Scrub: scrub after errors (on), scheduled scrub (off), frequency (quarterly), start day, night window (01:00–07:00).
-- Heartbeat: its own heartbeat URL pair, the same as the other tools.
 
 ## Core work that comes first
 

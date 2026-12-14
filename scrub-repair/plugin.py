@@ -121,7 +121,7 @@ def alerts(ctx):
         since = a.get("since") or a.get("sent")
         if since:
             out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
-                        "active": True, "since": since, "last": a.get("sent")})
+                        "active": True, "since": since, "last": a.get("sent") if a.get("told", True) else None})
     for r in state.get("resolved") or []:
         if r.get("key") in active or not r.get("since"):
             continue

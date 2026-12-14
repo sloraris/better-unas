@@ -6,7 +6,7 @@
  Notifications
    Webhook URL                 (none)
    Webhook format              ‹ text ›
-   Notify on success           [ ] no
+   Send alerts for             prefail
    Repeat alerts every         72 hours
  * Heartbeat URL               ••••••••
    Heartbeat URL on failure    (none)
@@ -19,8 +19,8 @@
 
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Pinged each time a tool's scheduled check ends without errors, so a monitor  │
-│ such as healthchecks.io notices when the pings stop. A tool with its own     │
-│ heartbeat URL pings that instead.                                            │
+│ such as healthchecks.io notices when the pings stop.                         │
+│                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ ✗ Heartbeat URL: test failed: HTTP 404 Not Found                             │

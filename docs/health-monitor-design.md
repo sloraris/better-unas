@@ -38,16 +38,16 @@ The btrfs device error counters cover the whole volume.
 ## md arrays
 
 - **Parity check:** if a check finishes with `mismatch_cnt` above 0, that is a warning, once per check.
-- **Array state:** alerts on degraded or failed arrays are a setting, **off by default**, because UNAS already alerts on them. When on, only data arrays count (not the swap array), and the alert says when the array has recovered.
 
 ## Left out
 
-UniFi's own risk reasons and health score, drive temperatures, and system temperatures and fans. UNAS covers these already.
+UniFi's own risk reasons and health score, drive temperatures, system temperatures and fans, and degraded or failed arrays. UNAS covers these already.
 
 ## Alerts and heartbeat
 
 - Alerts use the shared core alert model and notification settings, including repeat hours.
-- Each tool gets an optional Heartbeat URL of its own. When it is empty the tool pings the shared Heartbeat URL. A separate URL per tool means one tool dying is not hidden by the other's pings, and each check can have its own grace period (15 minutes here, hourly for smart-scheduler). smart-scheduler gets the same setting.
+- Which alerts are sent is picked once for every tool (`SEND_ALERTS`). Only Pre-fail is sent by default; the rest show in the Alerts tab.
+- Every tool pings the same shared heartbeat URLs.
 
 ## Home card
 
@@ -65,4 +65,4 @@ Suite-wide: drives are "Drive N", not "Slot N", and SMART attributes are written
 1. This design, posted here and on #18.
 2. Wording change PR ("Drive N", "S197").
 3. Core checklist setting type PR.
-4. health-monitor PR, including the per-tool heartbeat.
+4. health-monitor PR.

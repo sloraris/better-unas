@@ -36,6 +36,7 @@ class TierTests(unittest.TestCase):
                     "2026-11-20T01:00:00-07:00")]
         self.fake.attrs["SERIAL6"] = {"198": 14}
         self.cfg = ss.Config("/nonexistent")
+        self.cfg.typed["SEND_ALERTS"] = ["news"]
         self.state = {"drives": {"SERIAL6": {"attrs_at_last_test": {"198": 10}}}}
         self.others, self.nudged, self.commands = [], [], []
         patch(self, ss, "backup_windows", lambda *a, **k: ([], None))

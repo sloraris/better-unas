@@ -13,8 +13,6 @@ Extension points, so later rules plug in without restructuring:
   - `windows`: extra `Window`s (start, end, label, kind) during which no test
     may be running, e.g. backup or replication jobs (#5). Scrubs are added
     automatically from the storage response.
-  - `not_before`: {serial: (datetime, reason)} or {serial: datetime}; that
-    drive is not started before the given time, e.g. a snooze (#6).
 
 Standard library only.
 """
@@ -217,8 +215,7 @@ RUNNING_STATUSES = {"running", "inprogress", "in_progress", "pending", "queued",
 
 # Each interval's name (docs/tui-style.md §8): `source` is the short word the
 # Drives page shows beside the days; the name is the plan's reason.
-INTERVAL_NAMES = {"default": "default interval", "old drive": "old-drive interval",
-                  "watch": "watch interval", "drive": "drive interval"}
+INTERVAL_NAMES = {"default": "default interval", "drive": "drive interval"}
 
 
 def interval_name(source):
@@ -258,8 +255,7 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
 
     A watched count that stays where it is says nothing: a drive with 14
     offline-uncorrectable sectors that passes its tests is a working drive.
-    A count that rises makes the drive due at once and puts it on the
-    warning interval until a test passes with no further rise.
+    A count that rises makes the drive due at once.
     """
     extended = [h for h in history if str(h.get("type")).lower() == "extended" and counts(h)]
     finished = sorted((h for h in extended if not is_running(h)),
@@ -287,16 +283,12 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
     def pick(signs):
         if serial in cfg.overrides:
             return cfg.overrides[serial], "set in config", "drive"
-        if signs:
-            return cfg["WARN_INTERVAL_DAYS"], "; ".join(signs), "watch"
-        if (disk.get("powerOnHours") or 0) >= cfg["OLD_DRIVE_HOURS"]:
-            return cfg["OLD_INTERVAL_DAYS"], f"{disk['powerOnHours']:,} power-on hours", "old drive"
-        return cfg["INTERVAL_DAYS"], "healthy", "default"
+        return cfg["INTERVAL_DAYS"], "; ".join(signs) or "healthy", "default"
 
     interval, why, source = pick(rising + warn)
     # After a clean test the rise no longer counts: the plan uses this for the
     # tests that follow a planned one (it assumes planned tests pass).
-    after_clean = dict(zip(("interval", "why", "source"), pick(warn)))
+    after_clean = dict(zip(("interval", "why", "source"), pick(warn)), rising=False)
 
     if latest is not None and not is_good(latest):
         due = parse_time(latest["finishedAt"]) + dt.timedelta(days=cfg["RETRY_FAILED_DAYS"])
@@ -326,8 +318,9 @@ def tier_of(d):
 
 
 def priority(d):
-    """Urgent first, then shorter interval (drives with warning signs), then the longest overdue."""
-    return -busy.rank(tier_of(d)), d["interval"], d["due"]
+    """Urgent first, then drives with warning signs, then shorter interval,
+    then the longest overdue."""
+    return -busy.rank(tier_of(d)), not (d.get("rising") or d.get("risk")), d["interval"], d["due"]
 
 
 # --------------------------------------------------------------------------- blocking windows
@@ -500,22 +493,13 @@ def start_gate(cfg, storage, drives, state, t):
 
 # --------------------------------------------------------------------------- one tick
 
-def _not_before(not_before, serial):
-    value = (not_before or {}).get(serial)
-    if value is None:
-        return None, None
-    if isinstance(value, tuple):
-        return value[0], value[1]
-    return value, f"not before {value:%a %d %b %Y}"
-
-
 def _due(drives, t):
     """Drives the run counts as due at `t`, most urgent first."""
     return sorted((d for d in drives if not d.get("excluded") and not d.get("error")
                    and d.get("due") and d["due"] <= t), key=priority)
 
 
-def _tick(cfg, drives, t, *, storage, running, starts_tonight, windows, not_before, live):
+def _tick(cfg, drives, t, *, storage, running, starts_tonight, windows, live):
     """One hourly decision. Returns a Decision. `live` applies facts that are
     only known for right now (drive busy); `storage` None skips pool checks."""
     due = _due(drives, t)
@@ -535,10 +519,6 @@ def _tick(cfg, drives, t, *, storage, running, starts_tonight, windows, not_befo
         if d.get("running"):
             skipped.append((d, "its test is still running"))
             continue
-        until, why = _not_before(not_before, d["serial"])
-        if until is not None and t < until:
-            skipped.append((d, why))
-            continue
         if live and busy_kbps and d.get("kbps", 0) > busy_kbps:
             skipped.append((d, f"drive busy ({d['kbps']} KB/s)"))
             continue
@@ -550,18 +530,18 @@ def _tick(cfg, drives, t, *, storage, running, starts_tonight, windows, not_befo
     return Decision(None, None, due, skipped)
 
 
-def decide(cfg, storage, drives, state, t, windows=(), not_before=None):
+def decide(cfg, storage, drives, state, t, windows=()):
     """Should the hourly run start a test at `t`, and on which drive?
 
     drives: smart_scheduler.evaluate_drives output. windows: extra blocking
-    Windows (scrubs are added here). not_before: per-serial earliest start.
+    Windows (scrubs are added here).
     """
     longest = max((test_length(cfg, d.get("minutes")) for d in drives), default=dt.timedelta(0))
     return _tick(cfg, drives, t, storage=storage,
                  running=sum(1 for d in drives if d.get("running")),
                  starts_tonight=state.get("starts", {}).get(night_key(cfg, t), 0),
                  windows=blocking_windows(cfg, storage, t + longest, windows),
-                 not_before=not_before, live=True)
+                 live=True)
 
 
 # --------------------------------------------------------------------------- the plan
@@ -576,7 +556,7 @@ def _ticks(cfg, day, tz, after):
         t += TICK
 
 
-def plan(storage, drives, state, cfg, now, horizon=None, windows=(), not_before=None):
+def plan(storage, drives, state, cfg, now, horizon=None, windows=()):
     """Simulate the hourly run night by night from `now`.
 
     Assumes every planned test passes, so the drive's next due date moves to
@@ -650,7 +630,7 @@ def plan(storage, drives, state, cfg, now, horizon=None, windows=(), not_before=
             s["running"] = bool(s.get("busy_until") and s["busy_until"] > t)
         live = t == now
         dec = _tick(cfg, urgent_left(), t, storage=storage if live else None, running=0, starts_tonight=0,
-                    windows=live_blocks, not_before=not_before, live=live)
+                    windows=live_blocks, live=live)
         for d, why in dec.skipped + [(d, dec.gate) for d in dec.due if dec.gate]:
             if why not in delays.setdefault(d["serial"], []):
                 delays[d["serial"]].append(why)
@@ -674,7 +654,7 @@ def plan(storage, drives, state, cfg, now, horizon=None, windows=(), not_before=
             dec = _tick(cfg, sim, t, storage=storage if live else None,
                         running=sum(1 for s in sim if s["running"]),
                         starts_tonight=starts.get(nk, 0), windows=live_blocks if live else blocks,
-                        not_before=not_before, live=live)
+                        live=live)
             notes = [(d, dec.gate) for d in dec.due if dec.gate] + dec.skipped
             if dec.start:
                 notes += [(d, f"waiting its turn ({max_starts} start(s) per night, most urgent first)")

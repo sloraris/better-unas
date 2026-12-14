@@ -122,43 +122,6 @@
           "help": "Warn when S198 (offline uncorrectable) is at least this."
         }
       ]
-    },
-    {
-      "id": "arrays",
-      "title": "Arrays",
-      "help": "A parity check that finds mismatches is always a warning.",
-      "fields": [
-        {
-          "key": "MD_STATE_ALERTS",
-          "type": "bool",
-          "label": "Alert on degraded arrays",
-          "default": "no",
-          "help": "UNAS already alerts when an array degrades. Yes: health-monitor does too, for data arrays only, and says when one has recovered."
-        }
-      ]
-    },
-    {
-      "id": "heartbeat",
-      "title": "Heartbeat",
-      "help": "Empty: the shared heartbeat URLs in Notifications are used.",
-      "fields": [
-        {
-          "key": "OWN_HEARTBEAT_URL",
-          "type": "url",
-          "label": "Own heartbeat URL",
-          "default": "",
-          "secret": true,
-          "help": "Pinged after every check that ends without errors, so this tool has its own check (a 15-minute period) apart from the others."
-        },
-        {
-          "key": "OWN_HEARTBEAT_FAIL_URL",
-          "type": "url",
-          "label": "Own heartbeat URL on failure",
-          "default": "",
-          "secret": true,
-          "help": "Pinged instead when a check ends with errors. Used only with the own heartbeat URL."
-        }
-      ]
     }
   ]
 }

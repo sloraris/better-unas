@@ -100,20 +100,12 @@ class SharedSettingsTests(unittest.TestCase):
 
     def test_defaults_and_bad_values(self):
         c = self.config()
-        self.assertEqual((c["WEBHOOK_URL"], c["WEBHOOK_FORMAT"], c["NOTIFY_SUCCESS"],
-                          c["ALERT_REPEAT_HOURS"]), ("", "text", False, 72))
+        self.assertEqual((c["WEBHOOK_URL"], c["WEBHOOK_FORMAT"], c["SEND_ALERTS"],
+                          c["ALERT_REPEAT_HOURS"]), ("", "text", ["prefail"], 72))
         self.write(self.core, "WEBHOOK_FORMAT=teams\n")
         c = self.config()
         self.assertEqual(c["WEBHOOK_FORMAT"], "text")
         self.assertEqual(c.errors, ["WEBHOOK_FORMAT: want one of text, json, slack, discord"])
-
-    def test_own_heartbeat_pair_wins_over_the_shared_one(self):
-        self.write(self.core, "HEARTBEAT_URL=https://hc.example/shared\nHEARTBEAT_FAIL_URL=https://hc.example/shared/fail\n")
-        self.assertEqual(ss.heartbeat_urls(self.config()),
-                         ("https://hc.example/shared", "https://hc.example/shared/fail"))
-        self.write(self.tool, "OWN_HEARTBEAT_URL=https://hc.example/ss\n")
-        # The own pair is used whole: no failure ping to the shared check.
-        self.assertEqual(ss.heartbeat_urls(self.config()), ("https://hc.example/ss", ""))
 
     def test_old_keys_in_the_tool_config_are_not_unknown(self):
         self.write(self.tool, "HEARTBEAT_URL=https://hc.example/ping\nNOPE=1\n")
@@ -127,7 +119,8 @@ class AlertsTests(unittest.TestCase):
     def setUp(self):
         self.ep = FakeEndpoint()
         self.addCleanup(self.ep.close)
-        self.cfg = self.Cfg(WEBHOOK_URL=self.ep.url(), WEBHOOK_FORMAT="discord", ALERT_REPEAT_HOURS=24)
+        self.cfg = self.Cfg(WEBHOOK_URL=self.ep.url(), WEBHOOK_FORMAT="discord", ALERT_REPEAT_HOURS=24,
+                            SEND_ALERTS=["tools", "news"])
         self.log = []
         self.orig_log = ss.log
         ss.log = lambda msg, level=None: self.log.append(msg)

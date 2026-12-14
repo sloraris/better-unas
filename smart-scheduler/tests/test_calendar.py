@@ -8,8 +8,8 @@ real plugin, planner and backup code. UniFi Drive's API, smartctl, psql and
 systemctl are faked as in test_scheduling, so nothing touches a NAS.
 
 The clock is Sun 22 Nov 2026 01:00 (-07:00), inside the default start window.
-Fixture facts (see test_planner): Drive 6 has a warning attribute (30 days),
-slots 4, 5, 7 are old (60 days), slots 1-3 healthy (90 days); the pool scrubs
+Fixture facts (see test_planner): Drive 6 has a warning attribute and goes first;
+every drive is tested each 180 days; the pool scrubs
 on the last day of each month at 02:30 (next Mon 30 Nov).
 
 Snapshots are in tests/snapshots/. After an intended change, regenerate and
@@ -177,19 +177,18 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         self.assertEqual([(e["serial"], e["tier"], e["start"]) for e in tonight], [("SERIAL4", "urgent", NIGHT)])
         self.assertEqual(days[dt.date(2026, 11, 22)]["skipped"], [])
         self.assertEqual(self.planned()[:2], [("2026-11-22", "SERIAL4"), ("2026-11-23", "SERIAL6")])
-        # The plan runs until every drive has a test (Drive 3's is in February);
-        # short-interval drives come round again before that.
+        # The plan runs until every drive has a test.
         self.assertEqual({s for _, s in self.planned()}, {f"SERIAL{i}" for i in range(1, 8)})
-        self.assertEqual(self.data["plan_until"], dt.date(2027, 2, 21))
-        self.assertEqual(self.planned()[-1], ("2027-02-21", "SERIAL1"))
+        self.assertEqual(self.data["plan_until"], dt.date(2027, 5, 22))
+        self.assertEqual(self.planned()[-1], ("2027-05-22", "SERIAL1"))
         lines = text.splitlines()
-        self.assertIn("planned through Sun 21 Feb 2027", lines[4])   # the year: not this one
+        self.assertIn("planned through Sat 22 May 2027", lines[4])   # the year: not this one
         self.assertIn(" ┌─ Mon ────┬─ Tue ────┬", lines[5])            # weekdays in the top border
         self.assertIn("│ ✓3       │", lines[10])                       # chips: a glyph and the slot
         self.assertIn("│ ✗4       │", lines[13])
         self.assertIn("│ 21       ┃ 22 today ┃", lines[15])            # selected: heavy sides; today: tagged
         self.assertIn("┃ ○4 ▶1    ┃", lines[16])
-        self.assertIn("│ ○6       │ ○7       │ ○2       │", lines[19])
+        self.assertIn("│ ○6       │ ○2       │ ○7       │", lines[19])
         self.assertEqual(lines[20], " ├" + "┼".join(["─" * 10] * 7) + "┤")   # a line between weeks
         self.assertRegex(lines[23], r"^ └─ ○ planned ─ ✓ passed ─ ✗ failed ─ ▶ running ─ ↻ scrub ─ ⇡ backup ─+┘$")
         self.assertNotIn("S1", text)
@@ -202,8 +201,8 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         self.assertIn("▶ Drive 1  ST4000VN006-3CW104  SERIAL1\n   ↳ extended test running, started 00:10", text)
 
     def test_scrub_day_blocks_the_night(self):
-        # Drive 3 is snoozed until the scrub day, so the scrub is what holds it next.
-        self.state["snoozes"] = {"SERIAL3": {"until": "2026-11-30", "set": "2026-11-20T10:00:00-07:00"}}
+        # Drive 3 is next due on the scrub day, so the scrub is what holds it next.
+        self.fake.history["3"] = [ext(31, "successful", "optimal", "2026-06-03T00:10:00-07:00")]
         self.calendar("down", "right")
         self.assertEqual(self.screen.sel, dt.date(2026, 11, 30))
         self.assertSnapshot("calendar_scrub", self.term.text())
@@ -228,7 +227,7 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         self.assertEqual(monday["planned"], [])    # default 4 h + margins: 00:00-06:00
         self.assertEqual(monday["skipped"], ["would overlap UniFi Cloud backup “Offsite” at Mon 23 Nov 01:00"])
         text = self.app.press("right")
-        self.assertIn("┃ !        ┃ ○4", text)                   # the cell's chip line: a skipped night
+        self.assertIn("┃ !        ┃ ○1", text)                   # the cell's chip line: a skipped night
         text = self.app.press("enter")
         self.assertIn("No test this night\n ! Overlaps UniFi Cloud backup “Offsite”", text)
 
@@ -244,7 +243,7 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         # The last run took 50 minutes, so the window (with its 1 h margin) is
         # 00:00-02:50 and Monday's test waits until 03:00.
         monday = days[dt.date(2026, 11, 23)]["planned"]
-        self.assertEqual([(e["serial"], e["start"]) for e in monday], [("SERIAL4", at(2026, 11, 23, 3, 0))])
+        self.assertEqual([(e["serial"], e["start"]) for e in monday], [("SERIAL1", at(2026, 11, 23, 3, 0))])
         self.assertIn("would overlap UniFi Cloud backup “Offsite” at Mon 23 Nov 01:00", monday[0]["delayed_by"])
         self.assertEqual([b["past"] for b in days[dt.date(2026, 11, 16)]["blocks"]], [True])
         self.assertTrue(days[dt.date(2026, 11, 30)]["blocks"])    # the next Monday is marked too
@@ -262,22 +261,6 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         self.assertEqual(monday["planned"], [])
         self.assertIn("would overlap scrub-repair scrub", monday["skipped"])
         self.assertIn("No test this night\n ! Overlaps scrub-repair scrub", self.app.press("right", "enter"))
-
-    def test_snoozed_drive(self):
-        self.state["snoozes"] = {"SERIAL6": {"until": "2026-11-25", "note": "waiting for a spare",
-                                             "set": "2026-11-21T10:00:00-07:00"}}
-        self.calendar()
-        self.assertIn("Snoozed drives\n Drive 6  SERIAL6: snoozed until Wed 25 Nov", self.app.press("enter"))
-        self.app.press("esc")
-        text = self.app.press("right", "right", "right")
-        self.assertSnapshot("calendar_snoozed", text)
-        first = dict((s, d) for d, s in self.planned())
-        self.assertEqual(first["SERIAL6"], "2026-11-25")
-        self.assertEqual(self.planned()[0], ("2026-11-22", "SERIAL4"))
-        text = self.app.press("enter")
-        self.assertSnapshot("calendar_snoozed_details", text)
-        self.assertNotIn("Snoozed drives", text)               # the 25th is the day it may test again
-        self.assertIn("waited for: snoozed until Wed 25 Nov 2026 (waiting for a spare)", text)
 
     def test_month_navigation(self):
         with_history(self.fake)
@@ -308,7 +291,7 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         text = self.app.press("2")
         self.assertIn("+3", text)
         self.assertIn("x4", text)
-        self.assertIn("| o6       | o7       |", text)
+        self.assertIn("| o6       | o2       |", text)
         self.assertIn("+- o planned - + passed - x failed - > running - s scrub - b backup ---", text)
         self.assertIn("# 22 today #", text)
         self.assertTrue(all(ord(ch) < 128 for ch in text.split("\n", 2)[2].rsplit("\n", 3)[0]))
@@ -324,17 +307,18 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         with mock.patch.object(app_module.time, "monotonic", lambda: clock[0]):
             self.calendar()
             self.assertEqual(self.planned()[0], ("2026-11-22", "SERIAL6"))
-            self.state["snoozes"] = {"SERIAL6": {"until": "2026-12-01", "set": "2026-11-21T10:00:00-07:00"}}
+            self.fake.history["6"] = [ext(61, "successful", "optimal", "2026-11-21T10:00:00-07:00")]
             calls = len(self.fake.calls)
             self.app.press("1", "2")                    # Home and back within the minute: the same read
             self.assertEqual(len(self.fake.calls), calls)
             self.assertEqual(self.planned()[0], ("2026-11-22", "SERIAL6"))
             clock[0] += self.plugin.calendar_data.CACHE_SECONDS  # a minute later: read again on opening
             self.app.press("1", "2")
-            self.assertEqual(self.planned()[0], ("2026-11-22", "SERIAL4"))
-            self.fake.history["4"] = [ext(41, "successful", "optimal", "2026-11-21T10:00:00-07:00")]
+            first = self.planned()[0]
+            self.assertNotEqual(first[1], "SERIAL6")
+            self.fake.history[first[1][-1]] = [ext(41, "successful", "optimal", "2026-11-21T10:00:00-07:00")]
             self.app.press("r")                         # r always reads live
-            self.assertNotIn(("2026-11-22", "SERIAL4"), self.planned())
+            self.assertNotIn(first, self.planned())
 
     def test_api_problem_is_shown_not_raised(self):
         self.fake.api = lambda *a, **k: (500, None)
@@ -361,7 +345,7 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         self.app.draw()
         self.assertIn("Calendar preview (unsaved settings)", self.term.text())
         tonight = self.data["days"][dt.date(2026, 11, 22)]["planned"]
-        self.assertEqual([e["serial"] for e in tonight], ["SERIAL6", "SERIAL4"])
+        self.assertEqual([e["serial"] for e in tonight], ["SERIAL6", "SERIAL3"])
         self.app.press("r")                             # recalculating keeps the preview values
         self.assertEqual(len(self.data["days"][dt.date(2026, 11, 22)]["planned"]), 2)
         # The core's own preview reaches the normal calendar the same way.
@@ -375,7 +359,7 @@ class CalendarScreenTests(CalendarFixture, unittest.TestCase):
         self.write_config("MAX_STARTS_PER_NIGHT=4\nMAX_CONCURRENT=4\n")
         text = self.calendar()
         row = next(line for line in text.splitlines() if "○6" in line)
-        self.assertIn("○6 ○4 +2", row)
+        self.assertIn("○6 ○3 +2", row)
 
 
 class PluginTests(CalendarFixture, unittest.TestCase):
@@ -392,7 +376,6 @@ class PluginTests(CalendarFixture, unittest.TestCase):
                                 "backups:read": {"msg": "Couldn't read backups.", "level": "warning",
                                                  "sent": "2026-11-21T01:00:00-07:00"}}
         self.state["last_tick"] = "2026-11-22T00:00:00-07:00"
-        self.state["snoozes"] = {"SERIAL6": {"until": "2026-11-25", "set": "2026-11-21T10:00:00-07:00"}}
         self.make_app()
         ctx = self.ctx
         st = self.plugin.status(ctx)
@@ -406,7 +389,6 @@ class PluginTests(CalendarFixture, unittest.TestCase):
             "Next test": "Sun 22 Nov, Drive 4 (SERIAL4)",
             "Last result": "failed, Drive 4, Thu 12 Nov",
             "Next scrub": "Mon 30 Nov, pool 2 scrub 02:30",
-            "Snoozed": "Drive 6 until Wed 25 Nov",
         })
         by = {i["label"]: i for i in sm["items"]}
         self.assertEqual((by["Last result"]["target"], by["Last result"]["target_label"], by["Last result"]["status"]),
@@ -454,14 +436,6 @@ class PluginTests(CalendarFixture, unittest.TestCase):
         self.assertEqual(P.check_summary(sm), [])
         self.assertEqual(sm["state"], "error")
         self.assertLessEqual(len(sm["headline"]), 60)
-
-    def test_validate(self):
-        self.make_app()
-        self.assertEqual(self.plugin.validate({"INTERVAL_DAYS": 90, "WARN_INTERVAL_DAYS": 30,
-                                               "OLD_INTERVAL_DAYS": 60}), {})
-        self.assertEqual(set(self.plugin.validate({"INTERVAL_DAYS": 20, "WARN_INTERVAL_DAYS": 30,
-                                                   "OLD_INTERVAL_DAYS": 60})),
-                         {"WARN_INTERVAL_DAYS", "OLD_INTERVAL_DAYS"})
 
     def test_config_from_typed_values_matches_the_file_loader(self):
         self.make_app()

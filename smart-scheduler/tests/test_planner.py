@@ -53,12 +53,12 @@ class PlannerTests(unittest.TestCase):
         p = self.plan()
         self.assertEqual([(e["night"], e["serial"]) for e in p], [
             ("2026-11-22", "SERIAL6"),   # warning drive first; tonight, starting now
-            ("2026-11-23", "SERIAL4"),   # old drives (60 days) next
-            ("2026-11-24", "SERIAL5"),
-            ("2026-11-25", "SERIAL7"),
-            ("2026-11-26", "SERIAL1"),   # healthy drives (90 days) last, in slot order
-            ("2026-11-27", "SERIAL2"),
-            ("2026-11-28", "SERIAL3"),
+            ("2026-11-23", "SERIAL1"),   # then the rest, in slot order
+            ("2026-11-24", "SERIAL2"),
+            ("2026-11-25", "SERIAL3"),
+            ("2026-11-26", "SERIAL4"),
+            ("2026-11-27", "SERIAL5"),
+            ("2026-11-28", "SERIAL7"),
         ])
         self.assertEqual(p[0]["start"], NIGHT)
         for e in p:
@@ -72,8 +72,7 @@ class PlannerTests(unittest.TestCase):
         """`cause` and `source`: docs/tui-style.md §8's smart-scheduler vocabulary."""
         by = {d["serial"]: d for d in self.drives()}
         self.assertEqual((by["SERIAL1"]["cause"], by["SERIAL1"]["source"]), ("baseline", "default"))
-        self.assertEqual(by["SERIAL4"]["source"], "old drive")
-        self.assertEqual(by["SERIAL6"]["source"], "watch")
+        self.assertEqual((by["SERIAL6"]["rising"], by["SERIAL6"]["source"]), (True, "default"))
         t = (NIGHT - dt.timedelta(days=3)).isoformat()
         self.fake.history["4"] = [ext(1, "failed", "failed", t)]
         self.fake.history["3"] = [ext(2, "successful", "optimal", t)]
@@ -124,22 +123,21 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual([r.date() for r in runs],
                          [dt.date(2026, 11, 30), dt.date(2026, 12, 31), dt.date(2027, 1, 31), dt.date(2027, 2, 28)])
 
-    def test_warning_drive_goes_first_and_comes_back_sooner(self):
+    def test_warning_drives_go_first(self):
         for slot in "1234567":
-            self.fake.history[slot] = [ext(1, "successful", "optimal", "2026-10-01T09:00:00-07:00")]
-        self.fake.history["3"] = [ext(1, "successful", "optimal", "2026-10-05T09:00:00-07:00")]
+            self.fake.history[slot] = [ext(1, "successful", "optimal", "2026-05-01T09:00:00-07:00")]
+        self.fake.history["3"] = [ext(1, "successful", "optimal", "2026-05-05T09:00:00-07:00")]
         self.fake.attrs["SERIAL3"] = {"5": 8}   # a second warning drive: its count rose
         self.state["drives"]["SERIAL3"] = {"rose": {"at": "2026-11-20T00:00:00-07:00", "ids": ["5"]}}
-        p = self.plan(horizon=at(2027, 2, 1))
+        p = self.plan(horizon=at(2027, 7, 1))
         first = [e["serial"] for e in p[:2]]
-        # Both 30-day drives come before every other overdue drive; Drive 6 has waited longer.
+        # Both come before every other overdue drive; Drive 6 has waited longer.
         self.assertEqual(first, ["SERIAL6", "SERIAL3"])
-        self.assertEqual(p[0]["interval"], 30)
-        # The planned test counts as passed with no further rise, so the drive is
-        # back on its normal interval (old drive, 60 days) after it.
+        # The planned test counts as passed with no further rise, so the drive
+        # comes back like any other.
         again = [e for e in p if e["serial"] == "SERIAL6"]
-        self.assertEqual(again[1]["due"], again[0]["end"] + dt.timedelta(days=60))
-        self.assertEqual(again[1]["reason"], "every 60 days (57,642 power-on hours)")
+        self.assertEqual(again[1]["due"], again[0]["end"] + dt.timedelta(days=180))
+        self.assertEqual(again[1]["reason"], "every 180 days (healthy)")
 
     def test_horizon_stops_once_every_drive_has_a_test(self):
         p = self.plan()
@@ -153,8 +151,8 @@ class PlannerTests(unittest.TestCase):
         self.fake.history["3"] = [ext(1, "successful", "optimal", "2026-11-20T09:00:00-07:00")]
         p = self.plan()
         self.assertEqual(p[-1]["serial"], "SERIAL3")
-        self.assertEqual(p[-1]["night"], "2027-02-19")   # 90 days after 20 Nov, 09:00
-        self.assertEqual(p[-1]["reason"], "every 90 days (healthy)")
+        self.assertEqual(p[-1]["night"], "2027-05-20")   # 180 days after 20 Nov, 09:00
+        self.assertEqual(p[-1]["reason"], "every 180 days (healthy)")
 
     def test_explicit_horizon(self):
         p = self.plan(horizon=at(2026, 11, 24, 12, 0))
@@ -190,8 +188,8 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(p.skipped, [{"night": "2026-11-22", "reasons": ["a SMART test is already running"]}])
         six = [e for e in p if e["serial"] == "SERIAL6"][0]
         # Assumed to end ~14 h after now (15:16 on the 22nd) and pass clean, so the
-        # rise no longer counts: due 60 days later (old drive), the next night.
-        self.assertEqual(six["night"], "2027-01-22")
+        # rise no longer counts: due 180 days later, the next night.
+        self.assertEqual(six["night"], "2027-05-22")
 
     def test_unhealthy_pool_blocks_tonight_only(self):
         self.fake.storage["pools"][0]["status"] = "degraded"
@@ -209,13 +207,6 @@ class PlannerTests(unittest.TestCase):
         drives = self.drives(at(2026, 11, 23, 0, 0))
         self.assertIsNone(planner.decide(self.cfg, self.fake.storage, drives, {}, at(2026, 11, 23, 0, 0),
                                          windows=[backup]).start)
-
-    def test_not_before_dates(self):
-        p = self.plan(not_before={"SERIAL6": (at(2026, 11, 25), "snoozed until Wed 25 Nov")})
-        six = [e for e in p if e["serial"] == "SERIAL6"][0]
-        self.assertEqual(six["night"], "2026-11-25")
-        self.assertIn("snoozed until Wed 25 Nov", six["delayed_by"])
-        self.assertEqual(p[0]["serial"], "SERIAL4")
 
 
 if __name__ == "__main__":

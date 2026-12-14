@@ -20,6 +20,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "smart-scheduler", "tests"))
 
+from core.lib import notify as lib_notify   # noqa: E402
 from core import notify as N                      # noqa: E402
 from core import updates as U                     # noqa: E402
 from test_notify import FakeEndpoint, closed_port_url   # noqa: E402
@@ -52,7 +53,7 @@ class SendTestTests(unittest.TestCase):
                 self.assertEqual(got["headers"]["Title"], "nas better-unas: info")
                 # smart-scheduler's scheduled run builds the same request, with its own name.
                 m = {"level": "info", "msg": N.TEST_MESSAGE, "at": "X"}
-                tool = ss.notify.webhook_request("http://x/", fmt, m, "nas", "smart-scheduler")
+                tool = lib_notify.webhook_request("http://x/", fmt, m, "nas", "smart-scheduler")
                 self.assertEqual(got["headers"]["Content-Type"], tool.get_header("Content-type"))
                 body = got["body"].replace("better-unas: info", "smart-scheduler: info") \
                                   .replace('"source": "better-unas"', '"source": "smart-scheduler"')
@@ -80,7 +81,7 @@ class SendTestTests(unittest.TestCase):
         self.assertIsNone(ss.TOOL.ping(self.ep.url("/ping")))
         self.assertEqual(self.ep.requests[-1]["headers"].get("User-Agent"), "smart-scheduler (better-unas)")
         m = {"level": "info", "msg": "x", "at": "X"}
-        self.assertIsNone(ss.notify.send_webhook(self.ep.url(), "slack", m, "nas", "smart-scheduler"))
+        self.assertIsNone(lib_notify.send_webhook(self.ep.url(), "slack", m, "nas", "smart-scheduler"))
         self.assertEqual(self.ep.requests[-1]["headers"].get("User-Agent"), "smart-scheduler (better-unas)")
 
     def test_a_refusal_says_why(self):
@@ -88,9 +89,9 @@ class SendTestTests(unittest.TestCase):
         with self.assertRaises(N.SendError) as e:
             N.send_test(self.values(), "WEBHOOK_URL")
         self.assertEqual(str(e.exception), "HTTP 403 Forbidden (error code: 1010)")
-        self.assertEqual(ss.notify.open_url(self.ep.url()), "HTTP 403 Forbidden (error code: 1010)")
+        self.assertEqual(lib_notify.open_url(self.ep.url()), "HTTP 403 Forbidden (error code: 1010)")
         self.ep.body = b"<html>long page</html>"                 # markup isn't a reason
-        self.assertEqual(ss.notify.open_url(self.ep.url()), "HTTP 403 Forbidden")
+        self.assertEqual(lib_notify.open_url(self.ep.url()), "HTTP 403 Forbidden")
 
     def test_errors(self):
         self.ep.status = 404
@@ -134,17 +135,18 @@ class MigrateTests(unittest.TestCase):
             return f.read()
 
     def test_copies_once_and_keeps_later_edits(self):
-        self.tool("a-tool", "ENABLED=yes\nWEBHOOK_URL=https://ntfy.sh/a\nNOTIFY_SUCCESS=true\n"
+        self.tool("a-tool", "ENABLED=yes\nWEBHOOK_URL=https://ntfy.sh/a\nSEND_ALERTS=risk, prefail\nNOTIFY_SUCCESS=true\n"
                             "ALERT_REPEAT_HOURS=0\n")
         self.tool("b-tool", "WEBHOOK_URL=https://ntfy.sh/b\nHEARTBEAT_URL=https://hc.example/p\n",
                   where="tool.conf.uninstalled")
         with open(self.conf, "w") as f:
             f.write("DEV_MODE=no\n")
-        self.assertEqual(N.migrate(self.home), ["HEARTBEAT_URL", "NOTIFY_SUCCESS", "WEBHOOK_URL"])
+        self.assertEqual(N.migrate(self.home), ["HEARTBEAT_URL", "SEND_ALERTS", "WEBHOOK_URL"])
         text = self.read()
         self.assertTrue(text.startswith("DEV_MODE=no\n"))
         self.assertIn("WEBHOOK_URL=https://ntfy.sh/a\n", text)         # the first tool wins
-        self.assertIn("NOTIFY_SUCCESS=yes\n", text)                     # canonical form
+        self.assertIn("SEND_ALERTS=prefail,risk\n", text)               # canonical form
+        self.assertNotIn("NOTIFY_SUCCESS", text)                        # gone
         self.assertIn("HEARTBEAT_URL=https://hc.example/p\n", text)
         self.assertNotIn("ALERT_REPEAT_HOURS", text)                    # a bad value stays behind
         self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o600)

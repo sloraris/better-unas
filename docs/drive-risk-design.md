@@ -1,6 +1,6 @@
 # Drive risk design
 
-**Structure agreed. Build steps 1 and 2 are written; step 3 is not.** Adds a verdict per drive to health-monitor: is this drive at risk or not, and why. It replaces the separate SMART alerts with one alert per drive that can be acted on from a phone.
+**Built.** Adds a verdict per drive to health-monitor: is this drive at risk or not, and why. It replaces the separate SMART alerts with one alert per drive that can be acted on from a phone.
 
 ## Verdicts
 
@@ -161,8 +161,13 @@ All read-only, every 15 minutes. Sleeping drives are skipped.
 
 ## What it does
 
-- **By itself:** nothing but read. smart-scheduler already starts a long test when a counter rises. Without smart-scheduler, the `Next step` line says to run one.
-- **With your confirmation:** an md check of the swap array, offered when bad sectors are in swap or can't be placed. UniFi's scrubs don't cover swap. The confirmation says that it rewrites unreadable sectors from the other drives, and that UniFi may flag the drive for the read errors. It is refused while the array is degraded or busy.
+Nothing but read. smart-scheduler already starts a long test when a counter rises. Without smart-scheduler, the `Next step` line says to run one.
+
+A swap check, a Drive health screen and markers on the Drives list were planned and dropped: UniFi covers enough of this, and the aim is fewer things to watch.
+
+## What gets sent
+
+Only Pre-fail, unless more is ticked in Settings › Notifications. Watch and At risk show in the Alerts tab and in `better-unas health-monitor drive <n>`.
 
 ## Stalled tests
 
@@ -171,8 +176,6 @@ A long test with no progress for 3 hours (longer on drives whose long test takes
 ## Screens
 
 - **Home card:** the worst verdict and its drive.
-- **Drive health** (new, opened from the card): each drive's verdict and reasons, its timeline, and the swap check.
-- **Drives list** (smart-scheduler): At risk and Pre-fail markers, when health-monitor is installed.
 - **CLI:** `better-unas health-monitor drive 7` and `better-unas health-monitor clear 7`.
 
 ## Drive 7, replayed
@@ -183,7 +186,6 @@ A long test with no progress for 3 hours (longer on drives whose long test takes
 | Data array scrub finishes clean | Timeline only |
 | Two long tests stop progressing | Stall warning each |
 | 3 read errors in swap | Timeline only: the same sectors |
-| Swap check, S197 8->2 | Timeline only |
 | UniFi says at risk | Message: verdict unchanged |
 | Long test passes | Message, then Clear after 7 quiet days |
 | Or: long test ends in a read failure | Still Watch, retest. A second failure is At risk |
@@ -192,7 +194,6 @@ A long test with no progress for 3 hours (longer on drives whose long test takes
 
 1. **Fix: scrubs UniFi starts.** health-monitor only follows md's `check`. The kernel log shows UniFi's scrub as `requested-resync`, which is md's `repair`, so its mismatches are probably never reported.
 2. **Timeline, incidents, verdicts and messages.** Tested by replaying Drive 7.
-3. **Drive health screen, swap check, Drives marker and CLI.**
 
 ## To confirm on the NAS
 

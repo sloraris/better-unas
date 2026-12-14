@@ -13,7 +13,7 @@ any drive, a degraded or rebuilding array, a drive that can't run SMART tests, D
 refusing our identity) never can.
 
 Every write and every start takes the run lock, the same flock on
-`<tool>/.lock` that the hourly run, the snooze commands and the TUI's
+`<tool>/.lock` that the hourly run and the TUI's
 ctx.lock() take, so nothing collides with a scheduled run. A caller that
 already holds it (inside ctx.lock()) passes lock=False: flock locks belong
 to an open file, so taking it a second time from the same process would
@@ -27,7 +27,6 @@ Standard library only.
 
 import contextlib
 import copy
-import datetime as dt
 import json
 from collections import namedtuple
 

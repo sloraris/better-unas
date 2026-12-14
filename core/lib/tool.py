@@ -120,8 +120,7 @@ class Tool:
     def heartbeat(self, cfg, alerts, dry):
         """After a run: ping the failure URL if an error is open, else the ok URL."""
         if not dry:
-            ok_url, fail_url = notify.heartbeat_urls(cfg)
-            self.ping(fail_url if alerts.has_errors() else ok_url)
+            self.ping(cfg["HEARTBEAT_FAIL_URL" if alerts.has_errors() else "HEARTBEAT_URL"])
 
     # ------------------------------------------------------------ manifest
 

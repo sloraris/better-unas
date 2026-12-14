@@ -1,18 +1,18 @@
-General
-  Enabled                     [x] yes
-  UniFi OS account            ┌─ Warning attributes ──────────────────────┐
-                              │  [x] S5    reallocated sectors            │
-How often each drive gets an e│  [ ] S187  reported uncorrectable         │
-  Healthy drive               │  [x] S197  pending sectors                │
-  Drive with warning signs    │  [x] S198  offline uncorrectable          │
-  Old drive                   │  [x] S199  interface CRC (often a cable)  │
-  Old-drive age               │› Other IDs: S12, S190                     │
-  Retry after a failure       └───────────────────────────────────────────┘
-* Warning attributes          S5, S197, S198, S199, S12, S190
+General                       ┌─ Warning attributes ──────────────────────┐
+  Enabled                     │  [x] S5    reallocated sectors            │
+  UniFi OS account            │  [ ] S187  reported uncorrectable         │
+                              │  [x] S197  pending sectors                │
+How often each drive gets an e│  [x] S198  offline uncorrectable          │
+  Test every                  │  [x] S199  interface CRC (often a cable)  │
+  Retry after a failure       │› Other IDs: S12, S190                     │
+* Warning attributes          └───────────────────────────────────────────┘
   Per-drive intervals         (none)
   Never test                  (none)
 
-When tests may start                                                           ↓
+When tests may start
+  Start window                00:00 to 05:00
+  Tests at once               1
+  Starts per night            1                                                ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ SMART attributes to watch. A rise since the last test makes that drive due   │
 │ at once; a count that stays the same is ignored.                             │

@@ -3,13 +3,13 @@
 └──────────────────────────────────────────────────────────── smart-scheduler ─┘
 
          Drive Model            Temp Last test         Next test         Every
- › ◇         1 ST4000VN006-3C…  41°C ▶ running         Sun 21 Feb 2027     90d
-   ◇         2 ST4000VN006-3C…  42°C never             ○ Wed 25 Nov        90d
-             3 WDC WD40EFRX-6…  38°C ✓ Tue 03 Nov      ○ Tue 02 Feb 2027   90d
-   ✗ ◇       4 WDC WD4002FYYZ…  48°C ✗ Thu 12 Nov      ○ Sun 22 Nov        60d
-             5 WDC WD4002FYYZ…  48°C ✓ Tue 20 Oct      ○ Sun 20 Dec        60d
-   ◇         6 WDC WD4002FYYZ…  48°C never             ○ Mon 23 Nov        60d
-   ◇         7 WDC WD4002FYYZ…  45°C never             ○ Tue 24 Nov        60d
+ › ◇         1 ST4000VN006-3C…  41°C ▶ running         Sat 22 May 2027    180d
+   ◇         2 ST4000VN006-3C…  42°C never             ○ Mon 23 Nov       180d
+             3 WDC WD40EFRX-6…  38°C ✓ Tue 03 Nov      ○ Mon 03 May 2027  180d
+   ✗ ◇       4 WDC WD4002FYYZ…  48°C ✗ Thu 12 Nov      ○ Sun 22 Nov       180d
+             5 WDC WD4002FYYZ…  48°C ✓ Tue 20 Oct      ○ Mon 19 Apr 2027  180d
+   ◇         6 WDC WD4002FYYZ…  48°C never             ○ Tue 24 Nov       180d
+   ◇         7 WDC WD4002FYYZ…  45°C never             ○ Wed 25 Nov       180d
 
 
 
@@ -20,9 +20,9 @@
 
 
  ┌─ Drive 1 · ST4000VN006-3CW104 · SERIAL1 ───────────────────────────────────┐
- │ ▶ Extended test running, started Sun 00:10. Next: Sun 21 Feb 2027.         │
+ │ ▶ Extended test running, started Sun 00:10. Next: Sat 22 May 2027.         │
  └────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  Enter open  t test  z snooze  x exclude  i interval  r refresh     ↑↓ move  │
+│  Enter open  t test  x exclude  i interval  r refresh               ↑↓ move  │
 └──────────────────────────────────────────────────────────────────────────────┘
  1-5/Tab tabs                                                    ? help  q quit

@@ -214,8 +214,8 @@ class PlanTests(Base):
         keys = [f["key"] for f in S.P.fields(s.essential_schema(TOOL))]
         self.assertIn("INTERVAL_DAYS", keys)
         self.assertNotIn("DRIVE_USER", keys)
-        self.assertEqual(s.starting_text(TOOL)["INTERVAL_DAYS"], "90")
-        self.assertEqual(s.set_edits(TOOL, {"INTERVAL_DAYS": "60", "WARN_INTERVAL_DAYS": "30"}),
+        self.assertEqual(s.starting_text(TOOL)["INTERVAL_DAYS"], "180")
+        self.assertEqual(s.set_edits(TOOL, {"INTERVAL_DAYS": "60", "START_WINDOW": "00:00-05:00"}),
                          {"INTERVAL_DAYS": "60"})           # unchanged values aren't written
 
         text = s.review_text()
@@ -223,7 +223,7 @@ class PlanTests(Base):
         for want in (f"better-unas {s.version}", f"{TOOL} 0.1.1 (new)",
                      "Adds an hourly timer that runs SMART tests at night.",
                      f"Copy its files to {self.home}/{TOOL}/",
-                     "Create config from config.example with:", "INTERVAL_DAYS=60   (was 90)",
+                     "Create config from config.example with:", "INTERVAL_DAYS=60   (was 180)",
                      "smart-scheduler.timer", "Run its install.sh", f"{self.home}/.release/"):
             self.assertIn(want, text)
 
@@ -234,7 +234,7 @@ class PlanTests(Base):
         self.assertEqual(self.read("VERSION"), self.read(".release", "VERSION"))
         cfg = self.read(TOOL, "config")
         self.assertIn("\nINTERVAL_DAYS=60\n", cfg)
-        self.assertIn("\nWARN_INTERVAL_DAYS=30\n", cfg)
+        self.assertIn("\nSTART_WINDOW=00:00-05:00\n", cfg)
         self.assertEqual(os.stat(os.path.join(self.home, TOOL, "config")).st_mode & 0o777, 0o600)
         self.assertFalse(S.needs_setup(self.home))
         with self.assertRaises(I.InstallError):
@@ -359,11 +359,11 @@ class WizardTests(SnapshotMixin, Base):
         self.assertIn("└─ Notifications ", text)
         text = app.press("n")
         self.assertSnapshot("setup_essentials", text)
-        # Healthy drive: 90 -> 60
-        app.press("enter", "backspace", "backspace", "6", "0", "enter")
+        # Test every: 180 -> 60
+        app.press("enter", "backspace", "backspace", "backspace", "6", "0", "enter")
         text = app.press("n")
         self.assertIn("Review", text.splitlines()[2])
-        self.assertIn("INTERVAL_DAYS=60   (was 90)", text)
+        self.assertIn("INTERVAL_DAYS=60   (was 180)", text)
         self.assertIn("Enter install", text.split("\n")[25])
         self.assertFalse(os.path.exists(self.home))
         app.press("enter", "n")                              # said no at the confirm
@@ -381,7 +381,7 @@ class WizardTests(SnapshotMixin, Base):
 
     def test_back_keeps_choices(self):
         app = self.make_app()
-        app.press(" ", "enter", "n", "enter", "backspace", "backspace", "7", "7", "enter", "n")
+        app.press(" ", "enter", "n", "enter", "backspace", "backspace", "backspace", "7", "7", "enter", "n")
         text = app.press("esc")
         self.assertIn("77 days", text)                       # back on the settings step
         text = app.press("esc", "esc")
@@ -393,9 +393,9 @@ class WizardTests(SnapshotMixin, Base):
 
     def test_bad_value_blocks_next(self):
         app = self.make_app()
-        app.press(" ", "enter", "n", "enter", "backspace", "backspace", "0", "enter")
+        app.press(" ", "enter", "n", "enter", "backspace", "backspace", "backspace", "0", "enter")
         text = app.press("n")
-        self.assertIn("Healthy drive:", text)
+        self.assertIn("Test every:", text)
         self.assertIn("settings", text.splitlines()[2])
 
     def test_cancel_changes_nothing(self):

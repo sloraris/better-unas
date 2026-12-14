@@ -8,15 +8,15 @@
    UniFi OS account            (none)
 
  How often each drive gets an extended test
-   Healthy drive               90 days
-   Drive with warning signs    30 days
-   Old drive                   60 days
-   Old-drive age               43800 power-on hours
+   Test every                  180 days
    Retry after a failure       7 days
    Warning attributes          S5, S187, S197, S198
    Per-drive intervals         (none)
    Never test                  (none)
-                                                                              ↓
+
+ When tests may start
+   Start window                00:00 to 05:00
+   Tests at once               1                                              ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ The hourly check that starts tests when they're due. Off: saving removes its │
 │ timer; running tests finish. On: saving puts the timer back.                 │

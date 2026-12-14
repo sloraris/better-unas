@@ -37,9 +37,3 @@ SCRUB_FREQUENCY=quarterly
 SCRUB_START_DAY=1
 # Local time. A scheduled scrub runs only inside it.
 SCRUB_WINDOW=01:00-07:00
-
-# --- Heartbeat ----------------------------------------------------------------------
-# Empty: the shared heartbeat URLs in better-unas.conf are used. Set these to
-# give scrub-repair its own check, with a 15-minute period.
-OWN_HEARTBEAT_URL=
-OWN_HEARTBEAT_FAIL_URL=

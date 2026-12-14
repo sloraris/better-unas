@@ -324,7 +324,7 @@ class SettingsFormTests(unittest.TestCase):
         P.check_schema(sub)
         sub = S.schema_subset(self.schema, keys=["MAX_CONCURRENT", "ENABLED"])
         self.assertEqual([f["key"] for f in P.fields(sub)], ["ENABLED", "MAX_CONCURRENT"])
-        self.assertEqual(len(P.fields(self.schema)), 22)     # the original is untouched
+        self.assertEqual(len(P.fields(self.schema)), 15)     # the original is untouched
 
     def test_on_save_gets_changed_texts_and_errors_map_to_fields(self):
         ctx = self.Ctx()
@@ -357,12 +357,12 @@ class SettingsFormTests(unittest.TestCase):
     def test_validate_runs_on_every_key(self):
         ctx = self.Ctx()
         form = S.SettingsForm(ctx, self.schema, {}, lambda e: None,
-                              validate=lambda v: {"WARN_INTERVAL_DAYS": "too long"}
-                              if v["WARN_INTERVAL_DAYS"] > v["INTERVAL_DAYS"] else {})
+                              validate=lambda v: {"RETRY_FAILED_DAYS": "too long"}
+                              if v["RETRY_FAILED_DAYS"] > v["INTERVAL_DAYS"] else {})
         self.assertEqual(form.errors(), {})
-        form.form.field("WARN_INTERVAL_DAYS").text = "400"
+        form.form.field("RETRY_FAILED_DAYS").text = "200"
         form.key("down")
-        self.assertEqual(form.errors(), {"WARN_INTERVAL_DAYS": "too long"})
+        self.assertEqual(form.errors(), {"RETRY_FAILED_DAYS": "too long"})
         self.assertFalse(form.save())
 
     def test_validate_that_raises_is_a_message(self):

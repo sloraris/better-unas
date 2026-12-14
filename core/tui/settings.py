@@ -407,7 +407,7 @@ class FormScreen:
         except FileNotFoundError:
             raw, self.file_problems = {}, []
         known = P.field_map(tool.schema)
-        self.unknown = sorted(k for k in raw if k not in known and k not in P.SHARED_KEYS)
+        self.unknown = sorted(k for k in raw if k not in known and k not in P.SHARED_KEYS + P.RETIRED_KEYS)
         validate = getattr(plugin, "validate", None) if plugin is not None else None
         if tester is None and callable(getattr(plugin, "send_test", None)):
             tester = lambda key, values: plugin.send_test(ctx, key, values)  # noqa: E731

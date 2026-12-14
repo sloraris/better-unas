@@ -78,11 +78,3 @@ def send_webhook(url, fmt, m, host=None, source="better-unas", timeout=10):
     except ValueError as e:      # not a URL urllib can use
         return str(e)
     return open_url(req, timeout, source)
-
-
-def heartbeat_urls(cfg):
-    """(ok URL, failure URL): the tool's own pair when OWN_HEARTBEAT_URL is
-    set, else the shared pair from Notifications."""
-    if cfg["OWN_HEARTBEAT_URL"]:
-        return cfg["OWN_HEARTBEAT_URL"], cfg["OWN_HEARTBEAT_FAIL_URL"]
-    return cfg["HEARTBEAT_URL"], cfg["HEARTBEAT_FAIL_URL"]

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+Fewer features and fewer messages.
+
+- **Choose which alerts are sent** (Settings › Notifications, "Send alerts
+  for"). Only Pre-fail is on by default: a drive to replace now. At risk,
+  Watch, failed SMART tests, damaged files and data errors, better-unas
+  problems and good news are off until ticked, also on an existing install.
+  Everything still shows in the Alerts tab and the log. This replaces Notify
+  on success.
+- The heartbeat reports a failure for problems with better-unas itself and for
+  the kinds of alert that are ticked.
+- smart-scheduler: drives are tested every 180 days by default, not 90. An
+  existing install keeps the interval in its config.
+- Removed, and ignored if still in a config:
+  - snoozing a single drive. Snoozing a day, maintenance windows and excluding
+    a drive stay. Drive snoozes still set end with this update.
+  - the shorter intervals for old drives and drives with warning signs. A
+    count that rises still makes a drive due at once, and a drive can still be
+    given its own interval.
+  - the upload speed and default length of a UniFi backup. One without history
+    is taken to last 4 hours.
+  - health-monitor's array state alerts. UniFi sends its own.
+  - each tool's own heartbeat URLs. They all ping the shared ones.
+
 - smart-scheduler: tests carry on when UniFi marks a pool "at risk" over one
   drive, as long as the kernel reports every data array complete and idle.
   Until now this blocked every test, including the flagged drive's own.

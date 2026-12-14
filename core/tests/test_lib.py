@@ -25,14 +25,12 @@ if ROOT not in sys.path:
 from core.lib import busy               # noqa: E402
 from core.lib import config as C        # noqa: E402
 from core.lib import settings as S      # noqa: E402
-from core.lib.alerts import RESOLVED_KEEP, Alerts  # noqa: E402
+from core.lib.alerts import KINDS, RESOLVED_KEEP, Alerts  # noqa: E402
 from core.lib import tool as lib_tool  # noqa: E402
 from core.lib.tool import Tool          # noqa: E402
 
 SCHEMA = {"contract": 1, "groups": [{"id": "general", "title": "General", "fields": [
-    {"key": "ENABLED", "type": "bool", "label": "Enabled", "default": "yes"},
-    {"key": "OWN_HEARTBEAT_URL", "type": "url", "label": "Own heartbeat URL", "default": ""},
-    {"key": "OWN_HEARTBEAT_FAIL_URL", "type": "url", "label": "Own heartbeat URL on failure", "default": ""}]}]}
+    {"key": "ENABLED", "type": "bool", "label": "Enabled", "default": "yes"}]}]}
 T0 = dt.datetime(2026, 11, 23, 3, 0, tzinfo=dt.timezone.utc)
 
 
@@ -214,7 +212,7 @@ class Run(ToolFolder):
         alerts = self.alerts(cfg, state)
         self.assertTrue(self.tool.turned_off(cfg, state, alerts, False))
         self.assertTrue(self.tool.turned_off(cfg, state, alerts, False))
-        self.assertEqual([m["level"] for m in alerts.outbox], ["info"])
+        self.assertEqual(alerts.outbox, [])                       # news: not sent unless picked
         self.assertTrue(state["disabled"])
         cfg = self.cfg(ENABLED="yes")
         self.assertFalse(self.tool.turned_off(cfg, state, alerts, False))
@@ -385,7 +383,7 @@ class SharedConfig(ToolFolder):
 
 class AlertModel(ToolFolder):
     def test_repeat_level_and_resolved(self):
-        cfg, state = self.cfg(), {}
+        cfg, state = self.cfg(SEND_ALERTS="tools"), {}
         a = self.alerts(cfg, state)
         a.raise_("k", "disk hot", "warning")
         a.raise_("k", "disk hot", "warning")                     # same: not sent again
@@ -397,8 +395,59 @@ class AlertModel(ToolFolder):
             a.clear(f"r{i}")
         self.assertEqual(len(state["resolved"]), RESOLVED_KEEP)
 
+    def test_only_the_picked_kinds_are_sent(self):
+        cfg, state = self.cfg(), {}
+        self.assertEqual(cfg["SEND_ALERTS"], ["prefail"])        # the default
+        a = self.alerts(cfg, state)
+        a.raise_("drive:A", "watch it", "warning", "watch")
+        a.raise_("drive:B", "replace it", "error", "prefail")
+        a.info("all good")
+        self.assertEqual([m["msg"] for m in a.outbox], ["replace it"])
+        self.assertEqual(set(a.active), {"drive:A", "drive:B"})  # both still show in the Alerts tab
+        a.clear("drive:A")                                       # never told, so no "resolved" either
+        self.assertEqual(len(a.outbox), 1)
+        self.assertIsNone(state["resolved"][0]["sent"])
+        a.clear("drive:B")
+        self.assertEqual(a.outbox[-1]["level"], "resolved")
+
+    def test_every_kind_is_an_option(self):
+        field = next(f for f in S.fields(S.load_schema(os.path.join(ROOT, "core", "settings.json")))
+                     if f["key"] == "SEND_ALERTS")
+        self.assertEqual([o["value"] for o in field["options"]], list(KINDS))
+
+    def test_a_kind_picked_later_sends_what_is_open(self):
+        state = {}
+        a = self.alerts(self.cfg(), state)
+        a.raise_("k", "worn", "warning", "risk")
+        self.assertEqual(a.outbox, [])
+        a = self.alerts(self.cfg(SEND_ALERTS="risk"), state)
+        a.raise_("k", "worn", "warning", "risk")
+        a.raise_("k", "worn", "warning", "risk")                 # then not again
+        self.assertEqual([m["msg"] for m in a.outbox], ["worn"])
+
+    def test_alerts_from_before_kinds_count_as_sent(self):
+        at = T0.isoformat()
+        state = {"alerts": {"k": {"msg": "old", "level": "error", "sent": at, "since": at}}}
+        a = self.alerts(self.cfg(SEND_ALERTS="tools"), state)
+        self.assertTrue(a.has_errors())
+        a.raise_("k", "old")
+        self.assertEqual(a.outbox, [])
+        a.clear("k")
+        self.assertEqual([m["level"] for m in a.outbox], ["resolved"])
+
+    def test_the_heartbeat_fails_for_tool_problems_and_picked_kinds(self):
+        for kind, picked, fails in (("risk", "prefail", False), ("risk", "risk", True), ("tools", "prefail", True)):
+            with self.subTest(kind=kind, picked=picked):
+                a = self.alerts(self.cfg(SEND_ALERTS=picked), {})
+                a.raise_("k", "x", "error", kind)
+                self.assertEqual(a.has_errors(), fails)
+
+    def test_retired_settings_are_no_config_problem(self):
+        cfg = self.cfg(**{k: "1" for k in S.RETIRED_KEYS})
+        self.assertEqual(cfg.errors, [])
+
     def test_outbox_kept_while_the_webhook_is_down(self):
-        cfg, state = self.cfg(WEBHOOK_URL="https://hook.example/a"), {}
+        cfg, state = self.cfg(WEBHOOK_URL="https://hook.example/a", SEND_ALERTS="news"), {}
         sent = []
         a = Alerts(cfg, state, False, "demo-tool", now=lambda: T0, log=lambda m, level=None: None,
                    send=lambda url, fmt, m, host, source: sent.append(source) or "timed out")

@@ -187,20 +187,13 @@ def read_all(ss, ctx):
                         f"{_hm(run - dt.timedelta(hours=margin), run.date())} ({margin} h margin), "
                         f"and no test starts again that night."})
 
-    # The future: the shared planner, with snoozes and backup windows.
-    plan = planner.plan(storage, drives, state, cfg, t, windows=windows + others,
-                        not_before=ss.not_before(state, t))
+    # The future: the shared planner, with backup windows.
+    plan = planner.plan(storage, drives, state, cfg, t, windows=windows + others)
     for e in plan:
         day(dt.date.fromisoformat(e["night"]))["planned"].append(e)
     for s in plan.skipped:
         day(dt.date.fromisoformat(s["night"]))["skipped"].extend(s["reasons"])
 
-    snoozes = []
-    for serial, z in sorted(ss.active_snoozes(state, t.date()).items()):
-        d = by_serial.get(serial, {})
-        snoozes.append({"serial": serial, "slot": d.get("slot", "?"),
-                        "until": dt.date.fromisoformat(z["until"]), "note": z.get("note") or "",
-                        "text": ss.snooze_text(z)})
     planned = {e["serial"] for e in plan}
     return {
         "now": t,
@@ -211,7 +204,6 @@ def read_all(ss, ctx):
         "unplanned": [d for d in drives if not d.get("excluded") and not d.get("error")
                       and d["serial"] not in planned],
         "drives": drives,
-        "snoozes": snoozes,
         "problems": problems,
         "max_starts": cfg["MAX_STARTS_PER_NIGHT"],
     }
@@ -307,23 +299,12 @@ def entries(data, d):
         out.append({"status": b["kind"], "place": "mark", "past": b["past"],
                     "text": _cap(b["short"]) + (" (done)" if b["past"] else ""),
                     "section": "Scrubs and backups", "detail": b["text"]})
-    for z in data["snoozes"]:
-        if z["until"] > d >= today:
-            out.append({"status": None, "place": "list", "section": "Snoozed drives",
-                        "text": f"Drive {z['slot']} snoozed to {z['until']:%a %d %b}"
-                                + (f" ({z['note']})" if z["note"] else ""),
-                        "detail": f"Drive {z['slot']}  {z['serial']}: {z['text']}"})
     return out
 
 
 def to_calendar(data):
     """gather()'s dict as the plugin contract's calendar(ctx) value."""
     days = set(data["days"])
-    for z in data["snoozes"]:
-        d = data["today"]
-        while d < z["until"]:
-            days.add(d)
-            d += DAY
     out = {"today": data["today"], "until": data["plan_until"], "legend": LEGEND,
            "days": {d: e for d in sorted(days) for e in [entries(data, d)] if e},
            "problems": list(data["problems"])}

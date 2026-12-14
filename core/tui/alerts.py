@@ -113,6 +113,8 @@ class AlertsScreen:
                      f"Since:     {long(a['since'])}"]
             if a.get("last"):
                 lines.append(f"Last sent: {long(a['last'])}")
+            else:
+                lines.append("Last sent: never (not picked under Send alerts for)")
             if a["active"]:
                 lines.append(("Resolved:  no, still active", tone))
             else:

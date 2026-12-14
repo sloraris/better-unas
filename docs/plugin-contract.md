@@ -103,15 +103,16 @@ the user sets them once in Settings › Notifications:
 |---|---|---|
 | `WEBHOOK_URL` | url | where alerts go; empty: the system log only |
 | `WEBHOOK_FORMAT` | choice | `text`, `json`, `slack` or `discord` |
-| `NOTIFY_SUCCESS` | bool | also send good news, e.g. a passed test |
+| `SEND_ALERTS` | checklist | which kinds of alert are sent: `prefail` (the default), `risk`, `watch`, `tests`, `data`, `tools`, `news` |
 | `ALERT_REPEAT_HOURS` | int | send a still-active alert again after this long |
 | `HEARTBEAT_URL` | url | pinged each time a tool's scheduled check ends without errors |
-| `HEARTBEAT_FAIL_URL` | url | pinged instead when a tool's scheduled check ends with errors |
+| `HEARTBEAT_FAIL_URL` | url | pinged instead when a tool's scheduled check ends with an open error that is a tool problem or of a kind in `SEND_ALERTS` |
 
-A tool may offer its own heartbeat pair in its schema (smart-scheduler and
-health-monitor use `OWN_HEARTBEAT_URL` and `OWN_HEARTBEAT_FAIL_URL`). When
-its own URL is set the tool pings its own pair, whole, instead of the shared
-one, so each tool can have a check with its own period.
+Give every alert a kind: `alerts.raise_(key, msg, level, kind)` (default
+`tools`) and `alerts.info(msg, kind)` (default `news`). A kind that isn't
+picked is never sent, but it is kept in the tool's state and shown in the
+Alerts tab. Keys that earlier versions had are in `RETIRED_KEYS`
+(`core/lib/settings.py`) and are ignored.
 
 A tool reads these through `core.lib.config.Config` from
 `<home>/better-unas.conf` (a plain `KEY=VALUE` file, the folder above the
@@ -327,7 +328,7 @@ next scrub and next backup window.
     "message": "Extended test on Drive 3 (ZL2ABC) failed: read failure.",
     "active": True,            # False for recently resolved ones
     "since": "2026-11-20T01:04:00-07:00",   # ISO 8601 with offset
-    "last": "2026-11-21T01:00:00-07:00",    # optional: last time it was raised
+    "last": "2026-11-21T01:00:00-07:00",    # optional: last time it was sent
     "resolved": None,          # optional: when it cleared, for active False ones
   },
 ]
@@ -336,7 +337,7 @@ next scrub and next backup window.
 The Alerts screen merges every tool's list, active first, newest first, and
 shows `resolved` for the resolved ones. Home shows the count of active ones.
 smart-scheduler's `state["alerts"]` entries map straight across: key to `id`,
-`msg` to `message`, `sent` to `last`, and its level `warning` to `warn`. Its
+`msg` to `message`, `sent` to `last` (left out when `told` is false: never sent), and its level `warning` to `warn`. Its
 `state["resolved"]` list (the last 20 cleared alerts, oldest first, each
 `{key, msg, level, since, sent, resolved}`) gives the recent ones with
 `active: False`; skip an entry whose key is active again.
@@ -345,8 +346,8 @@ smart-scheduler's `state["alerts"]` entries map straight across: key to `id`,
 
 Gets the typed values (as `validate_config` returns them, with the user's
 unsaved edits applied) and returns `{KEY: message}` for fields that break a
-rule spanning several settings, e.g. `{"WARN_INTERVAL_DAYS": "should be
-shorter than the healthy interval"}`. Empty dict when fine. No context: it must
+rule spanning several settings, e.g. `{"LOW_LIMIT": "should be
+below the high limit"}`. Empty dict when fine. No context: it must
 be pure.
 
 ### `send_test(ctx, key, values)`: "send test" for a URL setting (optional)
@@ -623,9 +624,6 @@ writer (`core/lib/settings.py`) take every rule from it. Summary:
 | General | `ENABLED` | bool | | |
 | | `DRIVE_USER` | text | pattern `[A-Za-z0-9._@-]+`, may be empty | |
 | How often | `INTERVAL_DAYS` | int | 1-3650 days | yes |
-| | `WARN_INTERVAL_DAYS` | int | 1-3650 days | yes |
-| | `OLD_INTERVAL_DAYS` | int | 1-3650 days | yes |
-| | `OLD_DRIVE_HOURS` | int | min 0, power-on hours | |
 | | `RETRY_FAILED_DAYS` | int | 1-365 days | |
 | | `WARN_ATTRIBUTES` | checklist | S5, S187, S197, S198, S199 named; other IDs 1-255 | |
 | | `INTERVAL_OVERRIDES` | serial_map | values 1-3650 days | |
@@ -638,12 +636,10 @@ writer (`core/lib/settings.py`) take every rule from it. Summary:
 | | `BUSY_KBPS` | int | min 0 (0 = off) | |
 | Backups | `BACKUP_AVOID` | bool | | |
 | | `BACKUP_MARGIN_HOURS` | int | 0-168 hours | |
-| | `BACKUP_DEFAULT_HOURS` | float | 0.1-168 hours | |
-| | `BACKUP_UPLOAD_MBPS` | int | min 0 Mbit/s (0 = unknown) | |
 
 Its notifications (webhook, heartbeat, alert repeat) are shared settings in
 `better-unas.conf` since step 3 of docs/tui-style.md; the core's
-`settings.json` holds them, with `WEBHOOK_URL` and `WEBHOOK_FORMAT` as its
+`settings.json` holds them, with `WEBHOOK_URL`, `WEBHOOK_FORMAT` and `SEND_ALERTS` as its
 essential fields. Between them, the two schemas use every field type.
 
 Notes for #7:
@@ -652,8 +648,6 @@ Notes for #7:
   accepts any non-negative whole number. With the schema, `INTERVAL_DAYS=0` or
   `MAX_CONCURRENT=0` becomes an error that falls back to the default. #7
   should keep the loader and the schema agreeing.
-- A cross-field rule for `validate()`: `WARN_INTERVAL_DAYS` and
-  `OLD_INTERVAL_DAYS` no longer than `INTERVAL_DAYS`.
 - `ENABLED=no` has side effects on the next run (triggers removed). The
   Settings screen should say so when it is turned off, through the field's help.
 
@@ -668,7 +662,7 @@ imports the TUI and is standard library only.
 | `settings` | The settings types (section 3): parse, format, validate, read a config file, and the comment-keeping writer. The TUI and `core/plugins.py` use the same functions. |
 | `config` | `Config(schema, path, core_path)`: the tool's config plus the shared settings. `cfg[KEY]` is the parsed value, `cfg.values[KEY]` its canonical text, `cfg.errors` the problems. |
 | `alerts` | `Alerts`: deduplicated alerts with an outbox, kept in the tool's state (`alerts`, `resolved`, `outbox`). |
-| `notify` | Webhook messages in every `WEBHOOK_FORMAT`, heartbeat pings, `heartbeat_urls(cfg)` for the own-or-shared pair. |
+| `notify` | Webhook messages in every `WEBHOOK_FORMAT`, heartbeat pings. |
 | `tool` | `Tool(name, script, required=...)`: the tool folder's paths, state file, run lock, install manifest, triggers, self-healing, the checks a run starts with, and the `install` and `uninstall` steps. |
 | `busy` | The busy registry: when each tool's jobs run, so the others stay clear (below). |
 | `util` | Time, logging to syslog under the tool's name, commands, atomic writes. |

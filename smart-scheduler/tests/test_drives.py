@@ -101,7 +101,7 @@ def patch_obj(test, obj, name, value):
 
 
 def rich(test):
-    """History, a snooze and a SMART attribute that rose since the last test."""
+    """History and a SMART attribute that rose since the last test."""
     with_history(test.fake)
     test.fake.attrs["SERIAL5"] = {"5": 0, "187": 0, "197": 3, "198": 0, "199": 2}
     # Like smartctl, answer only for the attribute IDs asked for (the shared fake answers all).
@@ -109,8 +109,6 @@ def rich(test):
     patch(test, "smart_facts", lambda dev, ids: (571, {k: v for k, v in attrs.get(dev[5:], {}).items()
                                                        if int(k) in ids}))
     test.state.setdefault("drives", {})["SERIAL5"] = {"attrs_at_last_test": {"5": 0, "187": 0, "197": 0, "198": 0}}
-    test.state["snoozes"] = {"SERIAL6": {"until": "2026-11-25", "note": "waiting for a spare",
-                                         "set": "2026-11-21T10:00:00-07:00"}}
     test.fake.history["5"].append({"id": 52, "type": "quick", "status": "successful", "result": "optimal",
                                    "createdAt": "2026-11-21T09:00:00-07:00",
                                    "finishedAt": "2026-11-21T09:02:00-07:00"})
@@ -137,10 +135,10 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(m({}), ["baseline"])
         self.assertEqual(m({"error": True}), ["failed"])               # no history: no baseline claim
         self.assertEqual(m({"last": "x", "risk": ["UniFi state degraded"]}), ["risk"])
-        self.assertEqual(m({"last_failed": True, "risk": ["r"], "rising": True, "snooze": {}}),
+        self.assertEqual(m({"last_failed": True, "risk": ["r"], "rising": True}),
                          ["failed", "risk", "warning"])                   # at most three
-        self.assertEqual(m({"last": "x", "rising": True, "snooze": {"until": 1}}), ["warning", "snoozed"])
-        self.assertEqual(m({"excluded": True, "last_failed": True, "snooze": {"until": 1}}), ["excluded"])
+        self.assertEqual(m({"last": "x", "rising": True}), ["warning"])
+        self.assertEqual(m({"excluded": True, "last_failed": True}), ["excluded"])
 
     def test_assess_reports_unifi_risk_and_a_rise_apart(self):
         cfg, t = ss.Config("/nonexistent"), ss.now()
@@ -168,17 +166,17 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.assertIn("✗ Thu 12 Nov", rows["4"])               # the last test, failed
         self.assertIn("✓ Tue 03 Nov", rows["3"])               # the last test, passed
         self.assertIn("never", rows["2"])
-        self.assertIn("○ Wed 25 Nov", rows["6"])               # next planned: after the snooze
+        self.assertIn("○ Mon 23 Nov", rows["6"])               # next planned
         marks = {k: r[3:8].strip() for k, r in rows.items()}
-        # 1's running test is its first; 4 failed and never passed; 5 and 6 rose; 6 is snoozed too.
-        self.assertEqual(marks, {"1": "◇", "2": "◇", "3": "", "4": "✗ ◇", "5": "!", "6": "! ◇ z", "7": "◇"})
+        # 1's running test is its first; 4 failed and never passed; 5 and 6 rose.
+        self.assertEqual(marks, {"1": "◇", "2": "◇", "3": "", "4": "✗ ◇", "5": "!", "6": "! ◇", "7": "◇"})
         lines = text.splitlines()
         tone = lambda slot, i: self.term.surface.tone_at(lines.index(rows[slot]), 3 + i)
-        self.assertEqual((tone("4", 0), tone("6", 0), tone("6", 2), tone("6", 4)), ("bad", "warn", "normal", "accent"))
-        self.assertIn("Sun 21 Feb 2027", rows["1"])            # after the running test; year shown
+        self.assertEqual((tone("4", 0), tone("6", 0), tone("6", 2)), ("bad", "warn", "normal"))
+        self.assertIn("Sat 22 May 2027", rows["1"])            # after the running test; year shown
         self.assertIn("48°C", rows["4"])
         self.assertIn("┌─ Drive 1 · ST4000VN006-3CW104 · SERIAL1 ", text)
-        self.assertIn("▶ Extended test running, started Sun 00:10. Next: Sun 21 Feb 2027.", text)
+        self.assertIn("▶ Extended test running, started Sun 00:10. Next: Sat 22 May 2027.", text)
         self.assertIn("Enter open ", text)
 
     def test_list_follows_the_selection(self):
@@ -186,12 +184,7 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.drives()
         text = self.to_slot(5)
         self.assertIn("┌─ Drive 5 · WDC WD4002FYYZ-01B7CB0 · SERIAL5 ", text)
-        self.assertIn("○ Next test Sun 22 Nov 01:00 · warning signs · every 30 days", text)
-        text = self.to_slot(2)                                 # 5 + 1 = Drive 6, snoozed
-        self.assertIn("Snoozed to Wed 25 Nov (waiting for a spare). Next test Wed 25 Nov.", text)
-        self.assertIn(("u", "unsnooze"), self.app.screen.keys())   # only offered on a snoozed drive
-        self.app.press("up")
-        self.assertNotIn(("u", "unsnooze"), self.app.screen.keys())
+        self.assertIn("○ Next test Sun 22 Nov 01:00 · warning signs · every 180 days", text)
 
     def test_list_under_ascii(self):
         rich(self)
@@ -228,7 +221,7 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.assertIn("Last test   ✓ Tue 20 Oct  passed", text)
         self.assertIn("Next test   ○ Sun 22 Nov 01:00", text)          # warning signs: urgent, starts now
         self.assertIn("Why         warning signs", text)
-        self.assertIn("Interval    30 days  watch", text)
+        self.assertIn("Interval    180 days  default", text)
         self.assertIn("Power-on            59,080 h  6.7y", text)
         # The count comes first, the attribute id dim after it; a rise is marked.
         self.assertRegex(text, r"Pending sectors +3 ↑3 +S197 │")
@@ -241,20 +234,15 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.app.press("esc")
         self.assertEqual(type(self.app.screen).__name__, "DrivesScreen")
 
-    def test_detail_snoozed_and_overridden(self):
+    def test_detail_overridden(self):
         rich(self)
         self.write_config("INTERVAL_OVERRIDES=SERIAL6:14\n")
         self.drives()
         self.to_slot(6)
         text = self.app.press("enter")
-        self.assertSnapshot("drives_detail_snoozed", text)
+        self.assertSnapshot("drives_detail_overridden", text)
         self.assertIn("Interval    14 days  drive", text)
-        self.assertIn("Snoozed     until Wed 25 Nov", text)
-        self.assertIn("            ↳ waiting for a spare", text)
-        self.assertIn("Why         snoozed", text)
         self.assertIn("Excluded    no", text)
-        self.assertIn("Next test   ○ Wed 25 Nov", text)
-        self.assertIn("u unsnooze", text)
 
     def test_detail_failed_and_running(self):
         rich(self)
@@ -269,7 +257,7 @@ class DrivesScreenTests(DrivesFixture, unittest.TestCase):
         self.assertIn("✗ last test failed", text.splitlines()[4])
         self.assertIn("Last test   ✗ Thu 12 Nov  failed", text)
         self.assertIn("Why         retry", text)
-        self.assertIn("Interval    60 days  old drive", text)
+        self.assertIn("Interval    180 days  default", text)
         self.assertIn("2h 10m  ✗ failed", text)
         self.assertNotIn("failed/failed", text)               # the plain failure says it once
 
@@ -381,39 +369,20 @@ class RunNowTests(DrivesFixture, unittest.TestCase):
         self.assertFalse([c for c in self.fake.calls if c[0] == "POST"])
 
 
-# --------------------------------------------------------------------------- snooze, exclude, interval
+# --------------------------------------------------------------------------- exclude, interval
 
-class SnoozeTests(DrivesFixture, unittest.TestCase):
-    def test_snooze_with_a_date_and_note(self):
-        self.drives()
-        self.to_slot(5)
-        text = self.app.press("z")
-        self.assertIn("Snooze until (YYYY-MM-DD or days, then a note): 2026-11-29", text)
-        self.type("2026-12-01 waiting for a spare")
-        (state, dry), = self.saved
-        self.assertFalse(dry)
-        self.assertEqual(state["snoozes"]["SERIAL5"]["until"], "2026-12-01")
-        self.assertEqual(state["snoozes"]["SERIAL5"]["note"], "waiting for a spare")
-        self.assertIn("Snoozed Drive 5 (SERIAL5): no test before Tue 01 Dec 2026", self.toast)
-
-    def test_snooze_in_days(self):
-        self.drives()
-        self.app.press("z")
-        self.type("3")
-        self.assertEqual(self.saved[0][0]["snoozes"]["SERIAL1"]["until"], "2026-11-25")
-
+class PromptTests(DrivesFixture, unittest.TestCase):
     def test_digits_and_q_go_into_the_prompt(self):
         self.drives()
-        self.app.press("z")
-        self.type("10 quiet please")
+        self.app.press("i")
+        self.type("1q23")
         self.assertTrue(self.app.running)                                   # "q" didn't quit
-        z = self.saved[0][0]["snoozes"]["SERIAL1"]
-        self.assertEqual((z["until"], z["note"]), ("2026-12-02", "quiet please"))
+        self.assertIn("isn't a whole number of days", self.toast)
         self.assertEqual(type(self.app.screen).__name__, "DrivesScreen")   # "3"/"1" didn't switch tabs
 
     def test_prompt_and_picker_never_outlive_the_screen(self):
         self.drives()
-        self.app.press("z", "tab", "2")     # an open prompt keeps every key, tab and digits too
+        self.app.press("i", "tab", "2")     # an open prompt keeps every key, tab and digits too
         self.assertEqual(type(self.app.screen).__name__, "DrivesScreen")
         self.assertIsNotNone(self.app.screen.actions.prompt)
         self.app.press("esc")
@@ -423,42 +392,6 @@ class SnoozeTests(DrivesFixture, unittest.TestCase):
         self.app.press("e")
         self.assertEqual(self.actions.calls, [])
         self.assertEqual(self.saved, [])
-
-    def test_bad_snooze_changes_nothing(self):
-        self.drives()
-        self.app.press("z")
-        self.type("2026-11-01")
-        self.assertEqual(self.saved, [])
-        self.assertIn("Not snoozed: 2026-11-01 isn't after today", self.toast)
-        self.app.press("z")
-        self.type("soon")
-        self.assertIn("Not snoozed: not a date", self.toast)
-        self.app.press("z", "esc")
-        self.assertEqual(self.saved, [])
-
-    def test_unsnooze(self):
-        self.state["snoozes"] = {"SERIAL6": {"until": "2026-11-25", "set": "2026-11-21T10:00:00-07:00"}}
-        self.drives()
-        self.to_slot(6)
-        self.app.press("u", "y")
-        (state, _), = self.saved
-        self.assertNotIn("snoozes", state)
-        self.assertEqual(self.toast, "Removed the snooze on Drive 6 (SERIAL6).")
-        self.app.press("up", "u")
-        self.assertEqual(self.toast, "Drive 5 (SERIAL5) isn't snoozed.")
-
-    def test_dry_run_writes_nothing(self):
-        self.state["snoozes"] = {"SERIAL6": {"until": "2026-11-25", "set": "2026-11-21T10:00:00-07:00"}}
-        self.drives(dry_run=True)
-        self.app.press("z")
-        self.type("2026-12-01")
-        self.assertEqual(self.saved, [])
-        self.assertIn("(dry-run) would snooze Drive 1 (SERIAL1): no test before Tue 01 Dec 2026", self.toast)
-        self.to_slot(6)
-        self.app.press("u", "y")
-        self.assertEqual(self.saved, [])
-        self.assertEqual(self.toast, "(dry-run) would remove the snooze on Drive 6 (SERIAL6).")
-
 
 class ConfigEditTests(DrivesFixture, unittest.TestCase):
     def test_exclude_and_include(self):

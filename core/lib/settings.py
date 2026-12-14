@@ -245,8 +245,12 @@ def format_value(f, value):
 # Settings every better-unas tool shares (the Notifications group of
 # core/settings.json). They live in <home>/better-unas.conf; one left in a
 # tool's config is a fallback, not an "unknown setting".
-SHARED_KEYS = ("WEBHOOK_URL", "WEBHOOK_FORMAT", "NOTIFY_SUCCESS", "ALERT_REPEAT_HOURS",
+SHARED_KEYS = ("WEBHOOK_URL", "WEBHOOK_FORMAT", "SEND_ALERTS", "ALERT_REPEAT_HOURS",
                "HEARTBEAT_URL", "HEARTBEAT_FAIL_URL")
+# Settings from earlier versions. Ignored, so an old config isn't a problem.
+RETIRED_KEYS = ("NOTIFY_SUCCESS", "OWN_HEARTBEAT_URL", "OWN_HEARTBEAT_FAIL_URL", "WARN_INTERVAL_DAYS",
+                "OLD_INTERVAL_DAYS", "OLD_DRIVE_HOURS", "BACKUP_DEFAULT_HOURS", "BACKUP_UPLOAD_MBPS",
+                "MD_STATE_ALERTS")
 
 
 def validate(schema, raw):
@@ -255,7 +259,7 @@ def validate(schema, raw):
     typed has every schema key; a missing key takes its default and a bad
     value falls back to it, so a scheduled run keeps going on a broken line.
     errors maps KEY -> message, including "unknown setting" for keys the
-    schema doesn't know (SHARED_KEYS aside).
+    schema doesn't know (SHARED_KEYS and RETIRED_KEYS aside).
     """
     typed, errors = {}, {}
     known = field_map(schema)
@@ -266,7 +270,7 @@ def validate(schema, raw):
             errors[key] = str(e)
             typed[key] = parse_value(f, f["default"])
     for key in raw:
-        if key not in known and key not in SHARED_KEYS:
+        if key not in known and key not in SHARED_KEYS + RETIRED_KEYS:
             errors[key] = "unknown setting"
     return typed, errors
 

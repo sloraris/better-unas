@@ -1,12 +1,12 @@
 # health-monitor
 
 Is a drive at risk, and is an error count going up? Every 15 minutes it reads
-the signals below and sends an alert through the shared webhook when
-something changes. It only reads: it never starts a test or a check. The
+the signals below and keeps one verdict per drive. By default only Pre-fail
+is sent to the webhook. It only reads: it never starts a test or a check. The
 designs are in [docs/drive-risk-design.md](../docs/drive-risk-design.md) and
 [docs/health-monitor-design.md](../docs/health-monitor-design.md).
 
-The counters, btrfs and array checks are tested on a UNAS Pro. The drive
+The counters, btrfs and parity checks are tested on a UNAS Pro. The drive
 verdicts are not yet: they are tested against one real drive's logs.
 
 ## Drive verdicts
@@ -30,6 +30,16 @@ cleared by hand. Each drive keeps a timeline of its last 500 events in
 
 A long test that makes no progress for 3 hours gets its own warning.
 
+## What gets sent
+
+Pick what reaches the webhook in Settings › Notifications, under **Send alerts
+for**. Pre-fail is the only one ticked at first. The rest always shows in the
+Alerts tab:
+
+- **Pre-fail**, **At risk** and **Watch:** the verdicts above. At risk includes
+  the close-to-failing warning at install, and Watch a stuck long test.
+- **damaged files and data errors:** btrfs errors and parity mismatches.
+
 ## What it watches
 
 | Signal | Alert |
@@ -37,7 +47,6 @@ A long test that makes no progress for 3 hours gets its own warning.
 | Watched SMART counters (S5, S187, S197, S198 by default; S199 offered), error log and self-tests of every drive in a bay, the kernel log, UniFi's own warning | One verdict per drive, above. |
 | btrfs device error counters, per volume | A rise in corruption errors is an error; a rise in write, read, flush or generation errors is a warning. |
 | md parity checks | A check that finishes with mismatches is a warning, once per check, whether UniFi, scrub-repair or a person started it. The next clean check clears it. Swap arrays don't count: mismatches are normal there. |
-| md array state (`MD_STATE_ALERTS`, off by default) | A degraded data array is an error, cleared with "has recovered". Off by default because UNAS already alerts on it. Swap arrays never count. |
 
 btrfs alerts clear after `QUIET_DAYS` (7) with no further rise. A later rise
 opens them again.
@@ -68,19 +77,13 @@ A drive added later gets a quiet baseline.
 ### Not watched
 
 UniFi's health score, drive temperatures (only noted beside a sign), and
-system temperatures and fans. UNAS covers these already.
+system temperatures and fans, and arrays that degrade. UNAS covers these already.
 
 ## Settings
 
 Set them in the app (Settings › health-monitor) or in `config` (see
 [config.example](config.example)). Webhook and repeat settings are shared by
 every tool, in Settings › Notifications.
-
-**Heartbeat:** by default each check pings the shared heartbeat URLs. Set
-`OWN_HEARTBEAT_URL` (and optionally `OWN_HEARTBEAT_FAIL_URL`) to give
-health-monitor its own check with a 15-minute period, so a stopped
-health-monitor isn't hidden by smart-scheduler's hourly pings. The own pair
-is used whole: with only the success URL set, a failed check pings nothing.
 
 ## Commands
 

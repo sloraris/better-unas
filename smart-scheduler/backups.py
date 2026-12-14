@@ -13,9 +13,7 @@ the named schedule and timing columns in TASK_COLUMNS / RUN_COLUMNS, and
 
 How long a run takes is estimated in this order:
   1. history: the longest of the task's recent successful or partial runs;
-  2. size / speed: the source size over the task's bandwidth limit, else the
-     configured upload speed (only when a source size is known);
-  3. BACKUP_DEFAULT_HOURS.
+  2. DEFAULT_HOURS, for a task with no history.
 Each window then reaches from BACKUP_MARGIN_HOURS before the scheduled start
 to BACKUP_MARGIN_HOURS after the estimated end.
 
@@ -32,8 +30,8 @@ RUNS_TABLE = "remote_backup_task_runs"
 # Columns we rely on. Anything else in these tables is never selected.
 TASK_COLUMNS = ("id", "remote_type", "schedule_enable", "schedule_first_run_time", "schedule_weekdays",
                 "schedule_monthdays", "schedule_interval", "deleted_at")
-# Read when present; their absence only loses a nicer label or the bandwidth estimate.
-TASK_OPTIONAL = ("name", "bw_limit")
+# Read when present; their absence only loses a nicer label.
+TASK_OPTIONAL = ("name",)
 RUN_COLUMNS = ("task_id", "started_at", "finished_at", "status")
 
 # Columns whose names suggest a credential or an address. Never selected, even
@@ -153,7 +151,7 @@ def parse_tasks(rows, names):
         tasks.append({"id": r["id"], "name": r.get("name") or "", "remote_type": r.get("remote_type") or "",
                       "enabled": _bool(r.get("schedule_enable")), "time": r.get("schedule_first_run_time") or "",
                       "weekdays": r.get("schedule_weekdays") or "", "monthdays": r.get("schedule_monthdays") or "",
-                      "interval": r.get("schedule_interval") or "", "bw_limit": r.get("bw_limit") or ""})
+                      "interval": r.get("schedule_interval") or ""})
     return tasks
 
 
@@ -232,6 +230,9 @@ def _runs_on(day, weekdays, monthdays):
     return wd in weekdays or day.day in monthdays   # both restricted: cron's "either"
 
 
+DEFAULT_HOURS = 4          # how long a task with no run history is taken to last
+
+
 def run_times(task, start, until):
     """Scheduled start times of an enabled task between `start` and `until` (aware datetimes).
 
@@ -267,7 +268,7 @@ def _good(status):
     return any(w in status for w in ("succeed", "success", "partial", "complete", "done", "finish"))
 
 
-def estimate(cfg, task, runs, size_bytes=None):
+def estimate(task, runs):
     """(estimated run length, how it was estimated) for one task."""
     mine = [r for r in runs if r["task_id"] == task["id"] and r["finished"] and _good(r["status"])]
     mine.sort(key=lambda r: r["started"], reverse=True)
@@ -275,27 +276,7 @@ def estimate(cfg, task, runs, size_bytes=None):
     if lengths:
         longest = max(lengths)
         return longest, f"longest of the last {len(lengths)} run(s): {_fmt(longest)}"
-    speed, source = bandwidth(cfg, task)
-    if size_bytes and speed:
-        length = dt.timedelta(seconds=size_bytes / speed)
-        return length, f"{size_bytes / 1e9:.1f} GB at {source}: {_fmt(length)}"
-    hours = cfg["BACKUP_DEFAULT_HOURS"]
-    return dt.timedelta(hours=hours), f"no run history; default {hours:g} h"
-
-
-def bandwidth(cfg, task):
-    """(bytes per second, description) the task can upload at, or (None, None).
-
-    The task's own `bw_limit` wins. Its unit isn't confirmed on hardware; it is
-    read as Mbit/s, the unit Drive's UI shows. Then BACKUP_UPLOAD_MBPS."""
-    for value, what in ((task.get("bw_limit"), "the task's limit"), (cfg["BACKUP_UPLOAD_MBPS"], "BACKUP_UPLOAD_MBPS")):
-        try:
-            mbps = float(value)
-        except (TypeError, ValueError):
-            continue
-        if mbps > 0:
-            return mbps * 1e6 / 8, f"{mbps:g} Mbit/s ({what})"
-    return None, None
+    return dt.timedelta(hours=DEFAULT_HOURS), f"no run history; assuming {DEFAULT_HOURS} h"
 
 
 def _fmt(td):
@@ -305,7 +286,7 @@ def _fmt(td):
 
 # --------------------------------------------------------------------------- windows
 
-def windows(cfg, tasks, runs, start, until, sizes=None):
+def windows(cfg, tasks, runs, start, until):
     """planner.Windows for every enabled task's runs that could touch [start, until].
 
     Also covers a run that is going on right now (started, not finished), from
@@ -316,7 +297,7 @@ def windows(cfg, tasks, runs, start, until, sizes=None):
     for task in tasks:
         if not task["enabled"] or schedule_problem(task):
             continue
-        length, _ = estimate(cfg, task, runs, (sizes or {}).get(task["id"]))
+        length, _ = estimate(task, runs)
         name = label(task)
         spans = [(t - margin, t + length + margin, f"{name} at {t:%a %d %b %H:%M}")
                  for t in run_times(task, start - length - margin, until + margin)]

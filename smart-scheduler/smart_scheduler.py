@@ -9,10 +9,6 @@ Commands:
   status   one row per drive: last extended test, next due, and why
   check    self-check only; prints every check and exits non-zero on problems
   heal     restore the timer and cron triggers from the copies in this folder
-  snooze <drive|serial> <YYYY-MM-DD> [--note TEXT]
-           don't start a test on that drive before that date; expires on its own
-  unsnooze <drive|serial>
-           remove a drive's snooze
   run-now <drive|serial> [quick|extended] [--override]
            start a test now (extended by default) if nothing stands in the way;
            --override starts it despite a busy drive, a scrub or backup coming up,
@@ -28,7 +24,6 @@ Commands:
 Options:
   --dry-run   change nothing: no tests, no healing, no alerts, no state writes
   --source    who started this run (timer, cron, manual); set by the triggers
-  --note      with snooze: why, shown by status
   --override  with run-now: start despite checks that can be overridden
 
 Standard library only, plus better-unas's core library (core/lib). Python 3
@@ -55,7 +50,7 @@ import planner  # noqa: E402  (lives next to this file)
 import backups  # noqa: E402
 from core.lib import alerts as lib_alerts  # noqa: E402
 from core.lib import config as lib_config  # noqa: E402
-from core.lib import busy, notify, settings, util  # noqa: E402
+from core.lib import busy, settings, util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 if __name__ == "__main__":
     # actions.py imports this module by name; give it this copy, not a second one.
@@ -83,7 +78,6 @@ def now():
 
 parse_time = planner.parse_time
 sh = util.sh
-heartbeat_urls = notify.heartbeat_urls
 RESOLVED_KEEP = lib_alerts.RESOLVED_KEEP
 
 
@@ -140,67 +134,6 @@ def load_state():
 
 def save_state(state, dry):
     TOOL.save_state(state, dry)
-
-
-# --------------------------------------------------------------------------- snoozes
-#
-# state["snoozes"] = {serial: {"until": "YYYY-MM-DD", "note": str, "set": iso time}}.
-# A snoozed drive gets no test before 00:00 local time on "until". Snoozes are
-# runtime state, not config: the run drops them once that day has come.
-
-def active_snoozes(state, today):
-    """{serial: snooze} for snoozes that still hold on `today` (a date)."""
-    out = {}
-    for serial, z in (state.get("snoozes") or {}).items():
-        try:
-            if dt.date.fromisoformat(z["until"]) > today:
-                out[serial] = z
-        except (KeyError, TypeError, ValueError):
-            continue
-    return out
-
-
-def expire_snoozes(state, today):
-    """Drop snoozes that no longer hold (and unreadable ones). Returns the dropped serials."""
-    keep = active_snoozes(state, today)
-    dropped = sorted(set(state.get("snoozes") or {}) - set(keep))
-    if keep:
-        state["snoozes"] = keep
-    else:
-        state.pop("snoozes", None)
-    return dropped
-
-
-def snooze_text(z):
-    text = f"snoozed until {dt.date.fromisoformat(z['until']):%a %d %b %Y}"
-    return text + (f" ({z['note']})" if z.get("note") else "")
-
-
-def not_before(state, t):
-    """The planner's not_before: {serial: (00:00 on the snooze date, reason)}."""
-    return {serial: (dt.datetime.combine(dt.date.fromisoformat(z["until"]), dt.time(0), tzinfo=t.tzinfo),
-                     snooze_text(z))
-            for serial, z in active_snoozes(state, t.date()).items()}
-
-
-def set_snooze(state, serial, until, note="", t=None):
-    """Snooze `serial` until `until` (a date after today). Replaces an existing snooze."""
-    t = t or now()
-    if until <= t.date():
-        raise ValueError(f"{until:%Y-%m-%d} isn't after today ({t:%Y-%m-%d})")
-    z = {"until": until.isoformat(), "set": t.isoformat()}
-    if note:
-        z["note"] = " ".join(str(note).split())[:200]
-    state.setdefault("snoozes", {})[serial] = z
-    return z
-
-
-def clear_snooze(state, serial):
-    """Remove `serial`'s snooze. Returns it, or None if there was none."""
-    z = (state.get("snoozes") or {}).pop(serial, None)
-    if not state.get("snoozes"):
-        state.pop("snoozes", None)
-    return z
 
 
 # --------------------------------------------------------------------------- alerts
@@ -562,15 +495,15 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
             if h.get("short"):
                 alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
                                              "ended too soon to have read the whole drive, so its pass doesn't "
-                                             f"count. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning")
+                                             f"count. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning", "tests")
             elif planner.outcome(h) == "stopped":
                 alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
                                              "was stopped before it finished. This says nothing about the drive's "
-                                             f"health. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning")
+                                             f"health. Retry in {cfg['RETRY_FAILED_DAYS']} days.", "warning", "tests")
             elif not is_good(h):
                 alerts.raise_(f"test:{key}", f"Extended SMART test on Drive {slot} ({serial}, {info['model']}) "
-                                             f"ended {h.get('status')}/{h.get('result')} at {h.get('finishedAt')}.")
-            elif cfg["NOTIFY_SUCCESS"]:
+                                             f"ended {h.get('status')}/{h.get('result')} at {h.get('finishedAt')}.", kind="tests")
+            else:
                 alerts.info(f"Extended SMART test on Drive {slot} ({serial}) passed.")
 
         if report and finished and is_good(finished[0]):
@@ -704,7 +637,7 @@ def publish_busy(cfg, storage, drives, state, t, windows, dry, started=None):
         out.append((t, t + planner.test_length(cfg, started.get("minutes")),
                     f"{NAME} test on Drive {started['slot']}", "running", planner.tier_of(started)))
         drives = [dict(d, running=True) if d is started else d for d in drives]
-    plan = planner.plan(storage, drives, state, cfg, t, windows=windows, not_before=not_before(state, t))
+    plan = planner.plan(storage, drives, state, cfg, t, windows=windows)
     until = t + BUSY_AHEAD
     out += [(e["start"], e["end"], f"{NAME} test on Drive {e['slot']}", "planned", e["tier"])
             for e in plan if e["start"] < until]
@@ -836,9 +769,7 @@ def cmd_run(cfg, args):
             return 0
         log("cron backup running a full tick (timer missing or late)")
 
-    for serial in expire_snoozes(state, t.date()):
-        log(f"snooze on {serial} has ended")
-
+    state.pop("snoozes", None)           # v0.3.0's per-drive snoozes
     storage, user_id = self_check(cfg, state, alerts, dry)
     if storage is not None and user_id:
         drives = evaluate_drives(cfg, storage, user_id, state, alerts)
@@ -849,8 +780,7 @@ def cmd_run(cfg, args):
         give_way(cfg, state, drives, t, others, alerts, dry)
         windows, _ = backup_windows(cfg, t, t + BUSY_AHEAD, alerts)
         windows += busy_windows(t)
-        decision = planner.decide(cfg, storage, drives, state, t, windows=windows,
-                                  not_before=not_before(state, t))
+        decision = planner.decide(cfg, storage, drives, state, t, windows=windows)
         started = None
         if decision.gate:
             if decision.due and decision.gate != "outside start window":
@@ -920,7 +850,6 @@ def cmd_status(cfg, args):
         return 1
     drives = evaluate_drives(cfg, storage, user_id, json.loads(json.dumps(state)), alerts, report=False)
     t = now()
-    snoozes = active_snoozes(state, t.date())
     print("Extended SMART tests\n")
     for d in sorted(drives, key=lambda d: int(d["slot"]) if str(d["slot"]).isdigit() else 99):
         last = parse_time(d.get("last"))
@@ -929,8 +858,6 @@ def cmd_status(cfg, args):
             nxt = "running now"
         elif d["excluded"]:
             nxt = "never (excluded)"
-        elif d["serial"] in snoozes and (not due or due.date() < dt.date.fromisoformat(snoozes[d["serial"]]["until"])):
-            nxt = f"not before {dt.date.fromisoformat(snoozes[d['serial']]['until']):%a %d %b %Y} (snoozed)"
         elif due and due <= t:
             nxt = "due now"
         else:
@@ -939,12 +866,10 @@ def cmd_status(cfg, args):
         print(f"  Last test: {f'{last:%a %d %b %Y}' if last else 'never'}")
         print(f"  Next test: {nxt}")
         print(f"  Why:       {d.get('reason', '')}")
-        if d["serial"] in snoozes:
-            print(f"  Snoozed:   {snooze_text(snoozes[d['serial']])[8:]}")
         print()
     windows, backup_info = backup_windows(cfg, t, horizon_of(t))
     windows += busy_windows(t)
-    plan = planner.plan(storage, drives, state, cfg, t, windows=windows, not_before=not_before(state, t))
+    plan = planner.plan(storage, drives, state, cfg, t, windows=windows)
     if plan:
         print("Plan (assuming each test passes):")
         rows = [(e["night"], f"{e['start']:%a %d %b %H:%M}  Drive {e['slot']} ({e['serial']})") for e in plan]
@@ -986,7 +911,7 @@ def print_backups(cfg, info, t):
         if bad:
             print(f"  {name}: can't read its schedule ({bad})")
             continue
-        _, how = backups.estimate(cfg, task, info["runs"])
+        _, how = backups.estimate(task, info["runs"])
         mine = backups.windows(cfg, [task], info["runs"], t, t + dt.timedelta(days=62))
         if mine:
             w = mine[0]
@@ -1063,61 +988,6 @@ def resolve_drive(target, storage):
     raise ValueError(f"no drive with number or serial {target!r}")
 
 
-def cmd_snooze(cfg, args):
-    if not args.target or not args.date:
-        print("Usage: smart_scheduler.py snooze <drive|serial> <YYYY-MM-DD> [--note TEXT]", file=sys.stderr)
-        return 2
-    try:
-        until = dt.date.fromisoformat(args.date)
-    except ValueError:
-        print(f"Not a date: {args.date!r} (want YYYY-MM-DD).", file=sys.stderr)
-        return 2
-    state = load_state()
-    try:
-        serial, label = drive_for(args.target, state)
-        z = set_snooze(state, serial, until, args.note or "")
-    except ValueError as e:
-        print(f"{e}.", file=sys.stderr)
-        return 1
-    save_state(state, args.dry_run)
-    print(f"{'(dry-run) would snooze' if args.dry_run else 'Snoozed'} {label}: no test before "
-          f"{until:%a %d %b %Y}" + (f" ({z['note']})" if z.get("note") else "") + ".")
-    return 0
-
-
-def cmd_unsnooze(cfg, args):
-    if not args.target or args.date:
-        print("Usage: smart_scheduler.py unsnooze <drive|serial>", file=sys.stderr)
-        return 2
-    state = load_state()
-    try:
-        serial, label = drive_for(args.target, state)
-    except ValueError as e:
-        print(f"{e}.", file=sys.stderr)
-        return 1
-    if not clear_snooze(state, serial):
-        print(f"{label} isn't snoozed.")
-        return 0
-    save_state(state, args.dry_run)
-    print(f"{'(dry-run) would remove' if args.dry_run else 'Removed'} the snooze on {label}.")
-    return 0
-
-
-def drive_for(target, state):
-    """Resolve a drive number or serial against the live drive list. A snoozed serial
-    resolves even when the API is down or the drive is gone, so it can be removed."""
-    try:
-        return resolve_drive(target, get_storage())
-    except ApiError as e:
-        if target in (state.get("snoozes") or {}):
-            return target, target
-        raise ValueError(f"can't read the drive list ({e.detail})")
-    except ValueError:
-        if target in (state.get("snoozes") or {}):
-            return target, target
-        raise
-
-
 def resolve_serial(target):
     """A drive number or serial -> (serial, label) for config edits. A target that
     isn't a current drive number is taken as a serial, so a drive that's gone (or an
@@ -1190,11 +1060,10 @@ def take_lock(wait):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("run", "status", "check", "heal", "snooze", "unsnooze",
-                                        "run-now", "exclude", "include", "interval", "install", "uninstall"))
+    ap.add_argument("command", choices=("run", "status", "check", "heal", "run-now", "exclude",
+                                        "include", "interval", "install", "uninstall"))
     ap.add_argument("target", nargs="?", help=argparse.SUPPRESS)
     ap.add_argument("date", nargs="?", help=argparse.SUPPRESS)
-    ap.add_argument("--note", default="", help=argparse.SUPPRESS)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--source", default="manual", choices=("timer", "cron", "manual"))
     ap.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
@@ -1209,19 +1078,19 @@ def main():
         print("Run as root.", file=sys.stderr)
         return 2
     cfg = Config(CONFIG_FILE)
-    # status and check only read, so they never wait. run, heal and the snooze
-    # commands change state and take the lock: scheduled runs skip if one is
+    # status and check only read, so they never wait. run and heal change
+    # state and take the lock: scheduled runs skip if one is
     # already going, manual ones wait for it (a run normally takes a few seconds).
     # run-now, exclude, include and interval take it inside actions.py.
     lock = None
-    if args.command in ("run", "heal", "snooze", "unsnooze"):
+    if args.command in ("run", "heal"):
         lock = take_lock(0 if args.source in ("timer", "cron") else 120)
         if lock is None:
             print("Another run is in progress; skipping this one.")
-            return 0 if args.command in ("run", "heal") else 1
+            return 0
     try:
         return {"run": cmd_run, "status": cmd_status, "check": cmd_check, "heal": cmd_heal,
-                "snooze": cmd_snooze, "unsnooze": cmd_unsnooze, "run-now": cmd_run_now,
+                "run-now": cmd_run_now,
                 "exclude": cmd_config_edit, "include": cmd_config_edit,
                 "interval": cmd_config_edit}[args.command](cfg, args)
     finally:

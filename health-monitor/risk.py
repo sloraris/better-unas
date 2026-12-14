@@ -24,7 +24,7 @@ finished. On top of monitor.py's, the readings used here are all optional:
                                 busy registry's windows
     readings["scheduler"]       True if smart-scheduler is installed and on
 
-Actions are monitor.py's, plus ("info", message) and ("log", serial, entry)
+Actions are monitor.py's, plus ("info", message, serial) and ("log", serial, entry)
 for the drive's timeline.
 
 State it keeps, in state["drives"][serial]:
@@ -372,7 +372,7 @@ def _judge(seen, found, out):
         inc["msg"] = verdict_text(seen, found, inc, reason, new)
         _log(out, serial, t, "verdict", first_lines(inc["msg"]), context)
     elif found["unifi"] is not None:
-        out.append(("info", unifi_text(seen, found, inc)))
+        out.append(("info", unifi_text(seen, found, inc), serial))
         _log(out, serial, t, "unifi", "UniFi reports the drive as at risk" if found["unifi"]
              else "UniFi no longer reports the drive as at risk")
 
@@ -383,7 +383,7 @@ def _judge(seen, found, out):
     # shared repeat time has passed.
     out.append(("raise", key, inc["msg"], LEVEL[verdict]))
     if result and verdict == was:
-        out.append(("info", tested_text(seen, inc, result, quiet)))
+        out.append(("info", tested_text(seen, inc, result, quiet), serial))
 
 
 def _only_connection(inc):

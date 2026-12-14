@@ -28,12 +28,12 @@ calendar of drive tests.
 | Minimum size | 80x28. At start the app asks a smaller terminal to grow (xterm's resize request, `CSI 8;rows;cols t`; macOS Terminal and xterm honour it, tmux, VS Code and Windows Terminal don't) and puts it back on quit. If it stays small, a "please widen" screen and nothing else. |
 | Calendar | tui-style.md §10. The core's, drawn from every tool's `calendar(ctx)`. A full box grid: each day shows its number (reversed for today, heavy side bars when selected) with scrub `↻` and backup `⇡` glyphs, and a line of chips (`✓3` passed, `✗4` failed, `▶1` running, `○6` planned; as many as fit, then `+N`). Weekday names sit in the top border and the legend in the bottom one; a month shorter than six weeks keeps the selected day's rows under the grid. Arrows move days, PgUp/PgDn months, `t` today, `r` recalculates, Enter opens the day's details. |
 | Planning horizon | Forward until every drive has one planned test. Planned days look different from past results and are recalculated every time the screen opens. |
-| Drives screen | tui-style.md §10. A list (drive number, model, temperature, last and next test with status glyphs, interval) with a panel under it for the selected drive (drive number, model, serial and one sentence on where it stands). Enter opens the drive's page: model, serial, size and its state; a Schedule panel (last and next test, why, interval and its source, snooze, exclusion) beside a Health panel (temperature, power-on, attributes S5/S187/S197/S198/S199 with the count first, the id dim after it and a rise since the last test marked `↑N`); then UniFi's test history with how long each took. |
-| Drive actions | `t` run a test now (`e` extended, `k` quick), `z` snooze until a date or for a number of days, `u` unsnooze, `x` exclude/include, `i` set the interval. |
+| Drives screen | tui-style.md §10. A list (drive number, model, temperature, last and next test with status glyphs, interval) with a panel under it for the selected drive (drive number, model, serial and one sentence on where it stands). Enter opens the drive's page: model, serial, size and its state; a Schedule panel (last and next test, why, interval and its source, exclusion) beside a Health panel (temperature, power-on, attributes S5/S187/S197/S198/S199 with the count first, the id dim after it and a rise since the last test marked `↑N`); then UniFi's test history with how long each took. |
+| Drive actions | `t` run a test now (`e` extended, `k` quick), `x` exclude/include, `i` set the interval. |
 | Run now | Shows which checks fail and why. A busy drive, the start window, an upcoming scrub or a UniFi backup can be overridden with a second confirm. A running test, a degraded or rebuilding array, a drive that can't run SMART tests, or Drive refusing the account always blocks. |
 | Settings | Every setting from the tool's schema, grouped like the config file, validated as you type and by the plugin's `validate()`. Changed fields are marked; `s` saves, Esc offers to discard, `p` previews the calendar with the unsaved values, `t` tests a URL setting when the plugin has `send_test`. While a text, URL or list field is edited it opens as a full-width box under its label, wrapping up to 4 lines. A field with `"on_change": "install"` (smart-scheduler's Enabled) makes the save ask first and then run the tool's `install.sh`, so the change takes effect at once. Saves go through `core/configfile.py`, which changes only the edited lines, under the tool's lock. The config file stays the source of truth and is still hand-editable. |
 | Alerts | Active alerts and recently resolved ones from every tool. The header says where they're sent (the webhook's host, never its path). |
-| Notifications | Settings › Notifications: webhook URL and format (text/ntfy, Slack, Discord, JSON), notify on success, alert repeat, heartbeat and fail URLs. Shared by every tool and saved in `better-unas.conf`; tools read them from there and fall back to their own config (plugin-contract.md, "Shared settings"). `t` on a URL sends a test with the values on screen (`core/notify.py`); the result is a message. The first start or update with this copies a tool's old values across once. |
+| Notifications | Settings › Notifications: webhook URL and format (text/ntfy, Slack, Discord, JSON), which alerts are sent (only Pre-fail by default), alert repeat, heartbeat and fail URLs. Shared by every tool and saved in `better-unas.conf`; tools read them from there and fall back to their own config (plugin-contract.md, "Shared settings"). `t` on a URL sends a test with the values on screen (`core/notify.py`); the result is a message. The first start or update with this copies a tool's old values across once. |
 | Updates | Checked in the background when the app opens against GitHub's latest release, cached in `.update-check.json` for 6 hours (30 minutes after an error), shown in the tab bar and, when there is one, as a notice on Home that opens Settings › better-unas. There, `c` checks and `u` plus a confirm updates, then offers to restart (the app execs the home's launcher once curses has restored the terminal; same after installing or uninstalling a tool). Never automatic. Developer mode (Settings → better-unas, saved in `better-unas.conf`) follows the newest commit on a branch instead; the Branch setting picks the branch from GitHub's list (saving it checks that branch at once), and the installed ref and commit are kept in `.ref` and `.commit`. |
 | Versions | One suite version in the root `VERSION` file (v0.2.0) covers better-unas and every tool. `tool.conf` `VERSION` is informational. |
 | Tools in Settings | The Settings list has better-unas and Notifications, then every tool the home knows about: installed, uninstalled and available, each with its state. An installed tool's page is its settings form with `x` uninstall (config kept, `tool.conf` renamed to `tool.conf.uninstalled` so updates leave it off) and `i` reinstall; a tool without a form (not installed, broken, no schema) gets an info page with `i` install. The Tools tab is gone (tui-style.md §6). |
@@ -53,10 +53,7 @@ backup and replication tasks as busy windows, the same way it treats scrubs.
   1. **History.** `remote_backup_task_runs` start and finish times for that
      task: the longest of the last 10 successful or partial runs. On the test
      UNAS the weekly cloud backup's last runs took 7 and 50 minutes.
-  2. **Size ÷ speed**, when there's no history: the task's source size divided by
-     its bandwidth limit if set, otherwise `BACKUP_UPLOAD_MBPS`. Not wired up
-     yet, since no reliable source-size column is known.
-  3. **`BACKUP_DEFAULT_HOURS`** (4 h) when neither is available.
+  2. **4 hours** when there's no history.
 - **Overlap rule:** a test may not start if it could still be running
   `BACKUP_MARGIN_HOURS` before a task starts, or before that margin has passed
   after its estimated end. Windows are shown on the calendar.
@@ -65,8 +62,7 @@ backup and replication tasks as busy windows, the same way it treats scrubs.
 
 ## Decided without asking (open to change)
 
-- **Snoozes live in the tool's state, not its config.** The hourly run honors them. They're visible and removable on the Drives and Calendar screens.
-- **The planner is shared.** The calendar's projection uses the same scheduling code as the hourly run (`smart-scheduler/planner.py`), simulated night by night (one start per night, skipping scrub days, backup windows and snoozes), so the calendar and the real schedule can't drift apart.
+- **The planner is shared.** The calendar's projection uses the same scheduling code as the hourly run (`smart-scheduler/planner.py`), simulated night by night (one start per night, skipping scrub days, backup windows and snoozed days), so the calendar and the real schedule can't drift apart.
 - **Reads are live and writes are guarded.** Screens read the NAS directly (Drive API, smartctl, state). Saves and actions take the same flock as the hourly run (`<tool>/.lock`), so they never collide.
 - **Tools import the core library, not the app.** The scheduled run and CLI work without the TUI. Settings, config, alerts, notifications, the lock and the triggers live once in `core/lib/` (plugin-contract.md section 11).
 - **Colors** use the terminal's own background (light or dark). Green means good or done, yellow means planned or warning, red means failed or alert, and dim means past or disabled. `NO_COLOR` is respected.
@@ -93,10 +89,7 @@ An uninstalled tool keeps its folder with `tool.conf.uninstalled` in place of
 
 ## Open questions
 
-- How to measure upload speed to each provider when a backup task has no run
-  history yet, and which column (if any) gives a task's source size.
-- The unit of `bw_limit` in `remote_backup_tasks` (assumed Mbit/s, not
-  confirmed on hardware), and the real column types and `status` values in
+- The real column types and `status` values in
   `remote_backup_task_runs`.
 - What health-monitor and scrub-repair need from the plugin interface. This
   will be checked when the first of them is designed.

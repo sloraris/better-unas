@@ -9,7 +9,7 @@ Every 15 minutes (a systemd timer, with a cron line as backup) it reads:
   - the kernel log's failed reads and writes, and UniFi's own verdicts
   - the btrfs device error counters of each btrfs volume
   - each md array: whether a parity check that just finished found
-    mismatches, and (MD_STATE_ALERTS=yes) whether a data array is degraded
+    mismatches
 
 and alerts through the shared webhook: one verdict per drive (Watch, At risk
 or Pre-fail, risk.py), and the other counters when they rise (monitor.py).
@@ -51,7 +51,7 @@ sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
 import monitor  # noqa: E402  (lives next to this file)
 import risk  # noqa: E402
-from core.lib import notify, util  # noqa: E402
+from core.lib import util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
 NAME = "health-monitor"
@@ -63,7 +63,6 @@ HISTORY_KEEP = 500            # timeline entries per drive
 now = util.now
 parse_time = util.parse_time
 read_file = util.read_file
-heartbeat_urls = notify.heartbeat_urls
 load_state = TOOL.load_state
 trigger_problems = TOOL.trigger_problems
 
@@ -410,6 +409,15 @@ def last_summary(readings, t):
 
 # --------------------------------------------------------------------------- commands
 
+def alert_kind(state, key):
+    """Which of SEND_ALERTS's kinds an alert is (core/lib/alerts.py)."""
+    what, name = key.split(":")[:2]
+    if what == "drive":
+        inc = (state.get("drives", {}).get(name) or {}).get("incident") or {}
+        return {risk.PREFAIL: "prefail", risk.AT_RISK: "risk"}.get(inc.get("verdict"), "watch")
+    return {"prefail": "risk", "stall": "watch"}.get(what, "data")
+
+
 def cmd_run(cfg, args):
     dry = args.dry_run
     state = load_state()
@@ -431,14 +439,16 @@ def cmd_run(cfg, args):
             log(f"couldn't read SMART on {monitor.drive_name('?', r)}: {r['error']}", syslog.LOG_WARNING)
     if readings["btrfs"] is None:
         log("couldn't read btrfs device stats this time", syslog.LOG_WARNING)
+    for key in [k for k in alerts.active if k.startswith("md:") and k.endswith(":state")]:
+        del alerts.active[key]           # v0.3.0's array alerts; UniFi reports those
     timelines = {}
     for action in monitor.sample(cfg.typed, state, readings, t):
         if action[0] == "raise":
-            alerts.raise_(action[1], action[2], action[3])
+            alerts.raise_(*action[1:], kind=alert_kind(state, action[1]))
         elif action[0] == "clear":
             alerts.clear(action[1], action[2])
         elif action[0] == "info":
-            alerts.info(action[1])
+            alerts.info(action[1], alert_kind(state, f"drive:{action[2]}"))
         else:
             timelines.setdefault(action[1], []).append(action[2])
     add_history(timelines, dry)
