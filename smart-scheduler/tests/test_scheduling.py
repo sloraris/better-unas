@@ -356,7 +356,28 @@ class SchedulingTests(unittest.TestCase):
         d = self.outside(("extended", "stopped", 996))
         self.assertEqual([(h["id"], ss.planner.outcome(h)) for h in d["history"]], [(1, "stopped")])
         self.assertEqual((d["cause"], d["reason"]), ("retry", "retrying: last test was stopped before it finished"))
-        self.assertIn("stopped before it finished", str(self.alerts.active["test:SERIAL4:1"]))
+        alert = self.alerts.active["test:SERIAL4:1"]
+        self.assertTrue(alert["msg"].startswith("Drive 4: test stopped\n"))
+        self.assertEqual(alert["level"], "warning")
+        # One from an older version gets the new wording at the next run.
+        alert["msg"] = "Extended SMART test on Drive 4 (SERIAL4, X) was stopped before it finished."
+        self.outside(("extended", "stopped", 996))
+        self.assertTrue(self.alerts.active["test:SERIAL4:1"]["msg"].startswith("Drive 4: test stopped\n"))
+
+    def test_each_outcome_reads_differently(self):
+        info = {"slot": 4, "serial": "SERIAL4", "model": "X"}
+        at = NIGHT.isoformat()
+        first = {}
+        for how, h in (("failed", {"status": "failed", "result": "failed"}),
+                       ("stopped", {"status": "cancelled", "result": "aborted"}),
+                       ("cut off", {"status": "interrupted", "result": None}),
+                       ("too short", {"status": "successful", "result": "optimal", "short": True})):
+            msg, level = ss.test_alert(dict(h, finishedAt=at), info, self.cfg)
+            first[how] = (msg.split("\n")[0], level)
+        self.assertEqual(first, {"failed": ("Drive 4: test failed", "error"),
+                                 "stopped": ("Drive 4: test stopped", "warning"),
+                                 "cut off": ("Drive 4: test stopped", "warning"),
+                                 "too short": ("Drive 4: test too short", "warning")})
 
     def test_a_selective_test_is_listed_and_leaves_the_schedule_alone(self):
         before = self.outside()

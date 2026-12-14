@@ -94,10 +94,10 @@ smart-scheduler alone.
 │    1 Home     │  2 Calendar   │   3 Drives    │   4 Alerts    │  5 Settings  │
 └──────────────────────────────────────────────────────────────────────────────┘
 
- › ! 1 active alert
-     ! smart-scheduler: Extended SMART test failed on Drive 4 (…  12 Nov 03:15
+ › ✗ 1 active alert
+     ✗ smart-scheduler: Drive 4: test failed. The drive ended i…  12 Nov 03:15
 
-  ┌─ smart-scheduler 0.1.1 ────────────────────────────────────── ! warning ──┐
+  ┌─ smart-scheduler 0.1.1 ──────────────────────────────────────── ✗ error ──┐
   │ 7 drives scheduled, 4 due now                                             │
   │ Running       ▶ Drive 1 (SERIAL1)                               › Drive 1 │
   │ Next test     ○ Sun 22 Nov, Drive 4 (SERIAL4)                             │
@@ -112,7 +112,7 @@ smart-scheduler alone.
 | Calendar | One month from every tool with a calendar: smart-scheduler's past and planned tests, scrub and backup days, and scrub-repair's scrub nights and the days damaged files were found or restored. Enter shows why a night has or hasn't got a test. `z` snoozes the selected day and `m` sets a maintenance window (a first and last day, and a note): routine tests and scheduled scrubs keep clear of those days, while urgent jobs (a retry, a rising SMART count, checksum errors) and anything you start by hand still run. `z` on a snoozed day removes it. Both keys work in the day details too. | [month](docs/screens/calendar.txt), [day](docs/screens/calendar-day.txt) |
 | Damaged | scrub-repair's damaged files: how and when each was found and the state of its best copy. Enter restores a staged copy (after a confirm), `r` looks again, `a` restores every staged copy, `x` forgets a file, `s` starts a scrub. | |
 | Drives | Every drive's last and next test, temperature and interval, with the selected drive explained under the list. Up to three markers at the far left, worst first: `✗` last test failed or history unreadable, `▲` UniFi flags the drive, `!` a watched SMART count rose, `◇` needs a baseline (no passed test yet), `–` excluded. Enter opens one drive (schedule, health counts, UniFi test history); `t` runs a test now, `x` excludes, `i` sets its interval. | [list](docs/screens/drives.txt), [drive](docs/screens/drive.txt) |
-| Alerts | Every active and recent alert, sent or not, and where they're sent. | [alerts](docs/screens/alerts.txt) |
+| Alerts | Every active and recent alert, sent or not, and where they're sent. `c` clears one, `C` all of them. | [alerts](docs/screens/alerts.txt) |
 | Settings | **better-unas**: version, update (`u`), check (`c`), developer mode, remove (`R`). **Notifications**: the webhook and heartbeat every tool shares, and which alerts are sent (Pre-fail and At risk, a drive to replace now or soon, until you change it); `t` sends a test. **Each tool**, installed or not: its settings as a form, checked as you type (`s` saves, Esc offers to discard, `p` previews the calendar), plus install (`i`) and uninstall (`x`). | [list](docs/screens/settings-list.txt), [better-unas](docs/screens/settings-better-unas.txt), [notifications](docs/screens/settings-notifications.txt), [smart-scheduler](docs/screens/settings.txt) |
 
 The Calendar is the core's, drawn from each tool's calendar hook; Drives

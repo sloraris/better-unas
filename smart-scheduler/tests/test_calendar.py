@@ -401,6 +401,22 @@ class PluginTests(CalendarFixture, unittest.TestCase):
         self.assertEqual(al[0]["since"], "2026-11-21T01:00:00-07:00")
         self.assertEqual(P.check_screens(self.plugin.screens(ctx)), [])
 
+    def test_cleared_alerts_leave_the_status(self):
+        at = "2026-11-21T01:00:00-07:00"
+        self.state["alerts"] = {"test:SERIAL4:41": {"msg": "Drive 4: test failed", "level": "error", "sent": at,
+                                                    "since": at}}
+        self.make_app()
+        saved = []
+        patch(self, "save_state", lambda state, dry: saved.append(state))
+        self.assertEqual(self.plugin.clear_alerts(self.ctx, ["nope"]), 0)
+        self.assertEqual(saved, [])
+        self.assertEqual(self.plugin.clear_alerts(self.ctx, ["test:SERIAL4:41"]), 1)
+        self.state = saved[0]
+        self.assertEqual(self.plugin.status(self.ctx)["state"], "ok")
+        (a,) = self.plugin.alerts(self.ctx)
+        self.assertEqual((a["active"], a["cleared"], a["resolved"]), (False, True, NIGHT.isoformat()))
+        self.assertEqual(P.check_alerts([a]), [])
+
     def test_home_last_result_opens_that_drive(self):
         with_history(self.fake)
         self.app = self.make_app()

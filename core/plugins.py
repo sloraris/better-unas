@@ -67,7 +67,7 @@ TYPE_ATTRS = {
 EMPTY_OK = S.EMPTY_OK
 
 PLUGIN_REQUIRED = ("summary", "alerts", "status")
-PLUGIN_OPTIONAL = ("screens", "validate", "send_test", "preview", "calendar")
+PLUGIN_OPTIONAL = ("screens", "validate", "send_test", "preview", "calendar", "clear_alerts")
 # Settings every tool shares, kept in <home>/better-unas.conf (core/notify.py).
 # A tool reads them from there with its own config as a fallback, so they may
 # still sit in a tool's config; that is never an "unknown setting".

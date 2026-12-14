@@ -254,6 +254,7 @@ def screens(ctx): ...     # optional
 def send_test(ctx, key, values): ...  # optional
 def preview(ctx, values): ...  # optional
 def calendar(ctx): ...    # optional
+def clear_alerts(ctx, ids): ...  # optional
 ```
 
 Every function except `validate` gets the context described in section 6. They must not write
@@ -325,22 +326,45 @@ next scrub and next backup window.
   {
     "id": "test:ZL2ABC",       # stable; the same problem keeps the same id
     "level": "error",          # error | warn | info
-    "message": "Extended test on Drive 3 (ZL2ABC) failed: read failure.",
+    "message": "Drive 3: test failed\nThe drive ended it with an error.",
     "active": True,            # False for recently resolved ones
     "since": "2026-11-20T01:04:00-07:00",   # ISO 8601 with offset
     "last": "2026-11-21T01:00:00-07:00",    # optional: last time it was sent
     "resolved": None,          # optional: when it cleared, for active False ones
+    "cleared": False,          # optional: True when it was cleared by hand
   },
 ]
 ```
 
 The Alerts screen merges every tool's list, active first, newest first, and
 shows `resolved` for the resolved ones. Home shows the count of active ones.
-smart-scheduler's `state["alerts"]` entries map straight across: key to `id`,
-`msg` to `message`, `sent` to `last` (left out when `told` is false: never sent), and its level `warning` to `warn`. Its
-`state["resolved"]` list (the last 20 cleared alerts, oldest first, each
-`{key, msg, level, since, sent, resolved}`) gives the recent ones with
-`active: False`; skip an entry whose key is active again.
+Lists put the message on one line and cut it at about 28 characters on an
+80-column screen, so its first line says what happened to what.
+
+A tool that keeps its alerts with `core.lib.alerts` returns
+`alerts.listing(state)`: the open ones, those cleared by hand and the last 20
+resolved.
+
+### `clear_alerts(ctx, ids)`: clear alerts by hand (optional)
+
+With this hook the Alerts tab has `c` (the selected alert) and `C` (all of
+them). The core holds the tool's run lock and calls it with the alerts' ids,
+never in a dry run. Return how many were cleared. With `core.lib.alerts`:
+
+```python
+def clear_alerts(ctx, ids):
+    state = TOOL.load_state()
+    n = alerts.clear_by_hand(state, ids, ctx.now())
+    if n:
+        TOOL.save_state(state, False)
+    return n
+```
+
+A cleared alert keeps its entry in `state["alerts"]` with `cleared` set, so
+`raise_()` stays quiet while the message and level are the same and opens it
+again when either changes. `alerts.open_alerts(state)` leaves the cleared ones
+out; use it for the Home card and the tool's state. Keep a message free of
+anything that changes at every check, or clearing it won't last.
 
 ### `validate(values)`: cross-field rules (optional)
 

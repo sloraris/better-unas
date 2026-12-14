@@ -24,7 +24,10 @@ def _load(name, filename):
     return mod
 
 
-ss = _load("better_unas_smart_scheduler", "smart_scheduler.py")
+ss = _load("better_unas_smart_scheduler", "smart_scheduler.py")          # puts the core library on the path
+
+from core.lib import alerts as A  # noqa: E402
+
 calendar_data = _load("better_unas_smart_scheduler_calendar", "calendar_data.py")
 drives_screen = _load("better_unas_smart_scheduler_drives", "screens_drives.py")
 
@@ -43,8 +46,6 @@ def _load_actions():
 
 actions = _load_actions()
 
-LEVELS = {"error": "error", "warning": "warn", "warn": "warn"}
-
 
 # ------------------------------------------------------------------ data API
 
@@ -61,7 +62,7 @@ def status(ctx):
     last = ss.parse_time(state.get("last_tick"))
     if last:
         detail.append(f"Last run {last:%a %d %b %H:%M}")
-    active = (state.get("alerts") or {}).values()
+    active = A.open_alerts(state).values()
     if any(a.get("level") == "error" for a in active):
         level = "error"
     elif problems or active:
@@ -118,15 +119,17 @@ def summary(ctx):
 
 
 def alerts(ctx):
-    """state["alerts"] mapped onto the contract: key -> id, msg -> message, sent -> last."""
-    out = []
-    for key, a in sorted((ss.load_state().get("alerts") or {}).items()):
-        since = a.get("since") or a.get("sent")
-        if not since:
-            continue
-        out.append({"id": key, "level": LEVELS.get(a.get("level"), "info"), "message": a.get("msg", ""),
-                    "active": True, "since": since, "last": a.get("sent") if a.get("told", True) else None})
-    return out
+    """The open, cleared and recent alerts, from state.json."""
+    return A.listing(ss.load_state())
+
+
+def clear_alerts(ctx, ids):
+    """The Alerts tab's `c`. The core holds the run lock."""
+    state = ss.load_state()
+    n = A.clear_by_hand(state, ids, ctx.now())
+    if n:
+        ss.save_state(state, False)
+    return n
 
 
 # ------------------------------------------------------------------ calendar and screens

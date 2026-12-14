@@ -387,9 +387,9 @@ The Calendar is the core's (docs/plugin-contract.md §4, `calendar(ctx)`): one m
  1 active · 0 resolved in the last 30 days                    Sent to: ntfy
 
    Level        Since          Tool             Message
- › ✗ failed     12 Nov 03:15   smart-scheduler  Extended SMART test failed on…
+ › ✗ failed     12 Nov 03:15   smart-scheduler  Drive 4: test failed. The dri…
 
- [Enter] open  [r] refresh                                           ↑↓ move
+ [Enter] open  [c] clear  [r] refresh                                ↑↓ move
 ```
 
 ## 11. Checks that keep it this way

@@ -22,6 +22,7 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from core.lib import alerts as lib_alerts  # noqa: E402
 from core.lib import busy               # noqa: E402
 from core.lib import config as C        # noqa: E402
 from core.lib import settings as S      # noqa: E402
@@ -409,6 +410,38 @@ class AlertModel(ToolFolder):
         self.assertIsNone(state["resolved"][0]["sent"])
         a.clear("drive:B")
         self.assertEqual(a.outbox[-1]["level"], "resolved")
+
+    def test_cleared_by_hand_stays_quiet_until_something_changes(self):
+        cfg, state = self.cfg(SEND_ALERTS="tests"), {}
+        a = self.alerts(cfg, state)
+        a.raise_("t", "test failed", "error", "tests")
+        self.assertEqual(lib_alerts.clear_by_hand(state, ["t", "gone"], T0), 1)
+        self.assertEqual(lib_alerts.clear_by_hand(state, ["t"], T0), 0)
+        self.assertEqual(lib_alerts.open_alerts(state), {})
+        self.assertFalse(a.has_errors())
+        a.raise_("t", "test failed", "error", "tests")
+        self.assertEqual(len(a.outbox), 1)
+        (shown,) = lib_alerts.listing(state)
+        self.assertEqual((shown["active"], shown["cleared"], shown["resolved"]), (False, True, T0.isoformat()))
+        a.raise_("t", "failed again", "error", "tests")          # changed: open and sent again
+        self.assertEqual([m["msg"] for m in a.outbox], ["test failed", "failed again"])
+        self.assertTrue(lib_alerts.listing(state)[0]["active"])
+
+    def test_a_cleared_alert_goes_without_a_message(self):
+        state = {}
+        a = self.alerts(self.cfg(SEND_ALERTS="tests"), state)
+        a.raise_("t", "test failed", "error", "tests")
+        lib_alerts.clear_by_hand(state, ["t"], T0)
+        a.clear("t")
+        self.assertEqual([m["level"] for m in a.outbox], ["error"])
+        self.assertEqual([(r["active"], r["cleared"]) for r in lib_alerts.listing(state)], [(False, True)])
+
+    def test_a_cleared_tool_problem_still_fails_the_heartbeat(self):
+        state = {}
+        a = self.alerts(self.cfg(), state)
+        a.raise_("api", "API gone", "error")
+        lib_alerts.clear_by_hand(state, ["api"], T0)
+        self.assertTrue(a.has_errors())
 
     def test_every_kind_is_an_option(self):
         field = next(f for f in S.fields(S.load_schema(os.path.join(ROOT, "core", "settings.json")))

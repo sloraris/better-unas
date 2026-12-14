@@ -194,7 +194,8 @@ Every action takes the run lock, and with `--dry-run` nothing changes.
   replication. Values are checked as you type (including
   that the warning and old-drive intervals aren't longer than the healthy
   one), `s` saves, and `p` previews the calendar with your unsaved values.
-- **Alerts:** active alerts and the last 20 cleared ones.
+- **Alerts:** active alerts and the last 20 resolved ones. `c` clears the
+  selected alert and `C` all of them.
 
 The setup wizard asks only for the essential settings: the three intervals
 and `START_WINDOW`, after better-unas's own webhook URL and format.
@@ -266,7 +267,17 @@ alerts for** to get it:
   firmware updates it noticed
 
 The rest only shows in the Alerts tab and the log. An alert that was sent gets
-a message when it clears.
+a message when it clears by itself, not when it's cleared by hand.
+
+An alert about a SMART test stays until a later test of that drive passes, or
+until it's cleared with `c` in the Alerts tab. It starts with how the test
+ended:
+
+| Alert | What it means |
+| --- | --- |
+| test failed | The drive ended the test with an error. |
+| test stopped | Someone or something ended it early. It says nothing about the drive's health. |
+| test too short | It passed too soon to have read the whole drive, so it doesn't count. |
 
 Alerts are deduplicated: a problem that persists repeats every 72 hours
 (`ALERT_REPEAT_HOURS`), not every hour. If the webhook can't be reached, messages are kept and sent once it

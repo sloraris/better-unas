@@ -51,6 +51,7 @@ sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
 import monitor  # noqa: E402  (lives next to this file)
 import risk  # noqa: E402
+from core.lib import alerts as lib_alerts  # noqa: E402
 from core.lib import util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
@@ -484,7 +485,7 @@ def cmd_status(cfg, args):
             kind = "data" if a.get("data") else "system"
             print(f"Array {name:<6} {a.get('level')} {kind}, {a.get('state')}, "
                   f"degraded {a.get('degraded')}, {a.get('sync_action')}")
-    active = state.get("alerts") or {}
+    active = lib_alerts.open_alerts(state)
     print(f"\nOpen alerts: {len(active) or 'none'}")
     for key, a in sorted(active.items()):
         print(f"  [{a['level']}] " + a["msg"].replace("\n", "\n      "))
