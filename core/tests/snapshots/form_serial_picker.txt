@@ -5,14 +5,14 @@ General
 How often each drive gets an extended test
   Healthy drive               90 days
   Drive with warning signs    30 days
-  Old drive                   60 days
-  Old-drive age               ┌─ Add a drive ────────────────────────────────┐
-  Retry after a failure       │› ZL2                                         │
-  Warning attributes          │  ZL3                                         │
-  Test around new read errors │  Other...                                    │
+  Old drive                   ┌─ Add a drive ────────────────────────────────┐
+  Old-drive age               │› ZL2                                         │
+  Retry after a failure       │  ZL3                                         │
+  Warning attributes          │  Other...                                    │
   Per-drive intervals         └──────────────────────────────────────────────┘
   Never test                  ZL1
-                                                                               ↓
+
+When tests may start                                                           ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Drives to never test, by serial number.                                      │
 │                                                                              │

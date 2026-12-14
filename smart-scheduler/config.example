@@ -29,10 +29,6 @@ RETRY_FAILED_DAYS=7
 # S5 reallocated, S187 reported uncorrectable, S197 pending, S198 offline uncorrectable
 WARN_ATTRIBUTES=5,187,197,198
 
-# Test the area around sectors health-monitor finds unreadable, once, at the next
-# hourly check with nothing else running. It only reads. Needs health-monitor.
-TEST_FAILED_SECTORS=yes
-
 # Per-drive intervals, by serial number:  SERIAL:DAYS,SERIAL:DAYS
 INTERVAL_OVERRIDES=
 # Drives to never test, by serial number, comma-separated.

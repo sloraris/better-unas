@@ -4,7 +4,6 @@
 */manifest.sha256
 */.lock
 */busy.json
-*/areas.json
 
 __pycache__/
 .DS_Store

@@ -72,21 +72,6 @@ marked and changes nothing. Selective tests (`smartctl -t select`) are listed
 too, and don't affect the schedule: the log doesn't say which part of the
 drive they read.
 
-### Tests around read errors
-
-When health-monitor finds sectors a drive couldn't read, the next hourly run
-tests just the area around them, about 1 GiB on each side. That usually takes
-seconds, so it doesn't wait for the night. It does wait at least 15 minutes
-after the error, and until no test, scrub, array check or backup is running or
-about to start. It never stops another test. If a full test starts in the same
-run, that one covers the area instead.
-
-health-monitor reports the result and asks for one more test after a scrub or
-array check that may have repaired the area. A test only reads: a bad sector is
-repaired when the array rewrites it. These tests use `smartctl`, because UniFi
-Drive can't test part of a drive, so UniFi doesn't list them. Turn them off
-with `TEST_FAILED_SECTORS=no`; `MAX_STARTS_PER_NIGHT=0` pauses them too.
-
 ### Urgent tests
 
 A test is urgent when a watched SMART count rose since the drive's last test
@@ -153,17 +138,12 @@ take the same lock as the hourly run, so they never collide with it.
 
 ### Drive actions
 
-`run-now <drive|serial> [quick|extended|around-errors|outside-scrubs]` starts a test straight away (extended
+`run-now <drive|serial> [quick|extended]` starts a test straight away (extended
 unless you say quick), as the same account the hourly run uses. It first lists
 anything in the way. A busy drive, a scrub or UniFi backup the test would run
 into, or being outside `START_WINDOW` stops it unless you add `--override`. A
 test already running on any drive, a degraded or resyncing pool, a drive that
 can't run SMART tests, or Drive refusing the account always stops it.
-
-`around-errors` tests the area around the failed sectors health-monitor knows
-of. `outside-scrubs` tests what UniFi's scrubs don't read: the system and swap
-partitions, and the ends of the drive. On the Drive page they are `t` then `a`
-or `s`.
 
 `exclude` / `include <drive|serial>` add or remove a drive in `EXCLUDE_SERIALS`,
 and `interval <drive|serial> <days|default>` sets or clears its entry in

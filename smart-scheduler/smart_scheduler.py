@@ -13,7 +13,7 @@ Commands:
            don't start a test on that drive before that date; expires on its own
   unsnooze <drive|serial>
            remove a drive's snooze
-  run-now <drive|serial> [quick|extended|around-errors|outside-scrubs] [--override]
+  run-now <drive|serial> [quick|extended] [--override]
            start a test now (extended by default) if nothing stands in the way;
            --override starts it despite a busy drive, a scrub or backup coming up,
            or being outside the start window. A running test or bad pool always blocks.
@@ -44,7 +44,6 @@ import os
 import re
 import sys
 import syslog
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,10 +53,9 @@ sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
 import planner  # noqa: E402  (lives next to this file)
 import backups  # noqa: E402
-import selective  # noqa: E402
 from core.lib import alerts as lib_alerts  # noqa: E402
 from core.lib import config as lib_config  # noqa: E402
-from core.lib import areas, busy, notify, settings, util  # noqa: E402
+from core.lib import busy, notify, settings, util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 if __name__ == "__main__":
     # actions.py imports this module by name; give it this copy, not a second one.
@@ -349,8 +347,7 @@ def parse_test_log(d):
         at = x.get("lifetime_hours")
         if kind and code <= 8 and isinstance(at, int):
             result = "passed" if code == 0 else "stopped" if code <= 2 else "failed"
-            tests.append({"key": f"{kind}:{at}:{result}", "type": kind, "result": result, "hours": at,
-                          "lba": x.get("lba")})
+            tests.append({"key": f"{kind}:{at}:{result}", "type": kind, "result": result, "hours": at})
     return {"hours": hours, "tests": tests}
 
 
@@ -766,120 +763,6 @@ def yielded_ids(state, serial):
     return set((state.get("drives", {}).get(serial) or {}).get("yielded", []))
 
 
-# --------------------------------------------------------------------------- tests of part of a drive
-
-# How long a read error settles before its area is tested: more may follow,
-# and the array may be rewriting the sector.
-AREA_SETTLE = dt.timedelta(minutes=15)
-AREA_WAIT = 180          # seconds a run waits for a test it started; the next run picks up the rest
-AREA_POLL = 5
-AREA_KEEP = 50
-
-
-def area_result(state, serial, test, t, result, sector=None, replaced=None):
-    state.setdefault("area_results", []).append(
-        {"id": test["id"], "serial": serial, "at": t.isoformat(timespec="seconds"), "result": result,
-         "sector": sector, "replaced": replaced, "what": test["what"]})
-    del state["area_results"][:-AREA_KEEP]
-
-
-def start_area(state, serial, dev, spans, block, ident, what, t):
-    """Start a selective test and remember it. None, or why it didn't start."""
-    _, attrs, left, log_ = read_smart(dev, {5})
-    if left is not None:
-        return "a test is already running on the drive"
-    why = selective.start(sh, dev, spans, block)
-    if why is None:
-        state.setdefault("drives", {}).setdefault(serial, {})["area_test"] = {
-            "id": ident, "what": what, "at": t.isoformat(timespec="seconds"), "hours": (log_ or {}).get("hours"),
-            "block": block, "replaced": attrs.get("5")}
-    return why
-
-
-def finish_area(state, serial, dev, t):
-    """Record the selective test this tool started, if it has ended. True if
-    nothing is left to wait for."""
-    ds = state.get("drives", {}).get(serial) or {}
-    test = ds.get("area_test")
-    if not test:
-        return True
-    _, attrs, left, log_ = read_smart(dev, {5})
-    if left is not None or log_ is None:
-        if t - parse_time(test["at"]) < dt.timedelta(days=1):
-            return False
-        log_ = {"tests": []}
-    x = log_["tests"][0] if log_["tests"] else None
-    if x and x["type"] == "selective" and x["hours"] >= (test["hours"] or 0):
-        lba = x.get("lba") if x["result"] == "failed" else None
-        was, now_ = test.get("replaced"), attrs.get("5")
-        area_result(state, serial, test, t, x["result"], lba * test["block"] if isinstance(lba, int) else None,
-                    max(0, now_ - was) if was is not None and now_ is not None else None)
-    else:
-        area_result(state, serial, test, t, "stopped")      # another test took its place
-    del ds["area_test"]
-    return True
-
-
-def area_wanted(cfg, storage, drives, state, t, windows):
-    """(drive, request) for the next test of a failed area, or None: one that
-    has settled, with nothing else running and nothing about to."""
-    if not cfg["TEST_FAILED_SECTORS"] or not cfg["MAX_STARTS_PER_NIGHT"] or any(d.get("running") for d in drives):
-        return None
-    wanted = areas.read_wanted(TOOL.home, t)
-    done = {r["id"] for r in state.get("area_results", [])}
-    for d in drives:
-        if d.get("excluded"):
-            continue
-        for w in (wanted.get(d["serial"]) or {}).get("wanted", ()):
-            if w["id"] in done or t - w["at"] < AREA_SETTLE:
-                continue
-            busy_array = selective.arrays_busy()
-            why = (planner.pool_problem(storage) or (f"array {busy_array} is busy" if busy_array else None)
-                   or scrub_conflict(cfg, storage, selective.MINUTES, t)
-                   or planner.conflict(cfg, windows, selective.MINUTES, t, "urgent"))
-            if why:
-                log(f"Drive {d['slot']} ({d['serial']}): not testing the failed sectors yet: {why}")
-                return None
-            return d, w
-    return None
-
-
-def test_area(cfg, storage, drives, state, t, windows, dry):
-    """Test around new read errors that health-monitor reported, one drive a run."""
-    found = area_wanted(cfg, storage, drives, state, t, windows)
-    if not found:
-        return
-    d, w = found
-    label = f"Drive {d['slot']} ({d['serial']})"
-    if dry:
-        print(f"(dry-run) would test around {len(w['sectors'])} failed sector(s) on {label}")
-        return
-    dev = serial_to_device().get(d["serial"])
-    f = selective.facts(dev) if dev else None
-    spans = selective.around(w["sectors"], f["size"]) if f else []
-    why = (start_area(state, d["serial"], dev, spans, f["block"], w["id"], "around errors", t) if spans
-           else "its size can't be read" if not f else "the sectors are past the end of the drive")
-    if why:
-        log(f"couldn't test the failed sectors on {label}: {why}", syslog.LOG_WARNING)
-        area_result(state, d["serial"], {"id": w["id"], "what": "around errors"}, t, "unavailable")
-        return
-    log(f"testing around {len(w['sectors'])} failed sector(s) on {label}")
-    save_state(state, dry)                 # a run that dies here still finds the test
-    for _ in range(AREA_WAIT // AREA_POLL):
-        time.sleep(AREA_POLL)
-        if finish_area(state, d["serial"], dev, now()):
-            return
-
-
-def finish_areas(state, t):
-    """Pick up tests that an earlier run, or run-now, started."""
-    waiting = [s for s, ds in state.get("drives", {}).items() if ds.get("area_test")]
-    devices = serial_to_device() if waiting else {}
-    for serial in waiting:
-        if serial in devices:
-            finish_area(state, serial, devices[serial], t)
-
-
 def scrub_conflict(cfg, storage, minutes, t):
     """Return a reason if a test of this length would run into a scheduled scrub."""
     until = t + planner.test_length(cfg, minutes)
@@ -964,8 +847,6 @@ def cmd_run(cfg, args):
                 state.get("drives", {}).get(d["serial"], {}).pop("running_tier", None)
         others = TOOL.others_busy(t)
         give_way(cfg, state, drives, t, others, alerts, dry)
-        if not dry:
-            finish_areas(state, t)
         windows, _ = backup_windows(cfg, t, t + BUSY_AHEAD, alerts)
         windows += busy_windows(t)
         decision = planner.decide(cfg, storage, drives, state, t, windows=windows,
@@ -983,9 +864,6 @@ def cmd_run(cfg, args):
                 tier = planner.tier_of(started)
                 end = t + planner.test_length(cfg, started.get("minutes"))
                 TOOL.nudge(busy.in_the_way(others, t, end, tier), dry)
-        if started is None:            # a full test reads the failed area too
-            test_area(cfg, storage, drives, state, t, windows, dry)
-        areas.publish(TOOL.base, NAME, {"results": state.get("area_results", [])}, t, dry)
         publish_busy(cfg, storage, drives, state, t, windows, dry, started=started)
         if state.pop("version_changed", False):
             alerts.info("Self-check after the update passed: API, identity and triggers all OK."
@@ -1256,8 +1134,7 @@ def cmd_run_now(cfg, args):
     import actions
     kind = args.date or "extended"
     if not args.target or kind not in actions.KINDS:
-        print("Usage: smart_scheduler.py run-now <drive|serial> "
-              "[quick|extended|around-errors|outside-scrubs] [--override]", file=sys.stderr)
+        print("Usage: smart_scheduler.py run-now <drive|serial> [quick|extended] [--override]", file=sys.stderr)
         return 2
     try:
         storage = get_storage()

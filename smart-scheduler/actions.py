@@ -33,11 +33,7 @@ from collections import namedtuple
 
 import smart_scheduler as ss  # tests rebind this to the module they loaded
 
-# The last two are selective tests (selective.py): UniFi Drive can't start those.
-KINDS = ("quick", "extended", "around-errors", "outside-scrubs")
-NAMES = {"quick": "a quick test", "extended": "an extended test",
-         "around-errors": "a test around the failed sectors",
-         "outside-scrubs": "a test of the areas scrubs don't read"}
+KINDS = ("quick", "extended")
 # Drive's quick (short) test takes about two minutes; this leaves room.
 QUICK_MINUTES = 5
 
@@ -188,11 +184,6 @@ def _gather(slot, kind, cfg, t, state):
         attr_ids = set(cfg["WARN_ATTRIBUTES"])
         minutes, attrs = ss.smart_facts(dev, attr_ids) if dev else (None, {})
         ctx["attrs"] = attrs
-    elif kind in ("around-errors", "outside-scrubs"):
-        minutes = ss.selective.MINUTES
-        problem = _spans(ctx, kind, disk, devices.get(disk["serial"]), storage, t)
-        if problem:
-            checks.append(problem)
     ctx["minutes"] = minutes
     c = ss.scrub_conflict(cfg, storage, minutes, t)
     if c:
@@ -207,22 +198,6 @@ def _gather(slot, kind, cfg, t, state):
     if c:
         checks.append(_soft("others", c))
     return checks, ctx
-
-
-def _spans(ctx, kind, disk, dev, storage, t):
-    """Put the areas to test in ctx, or return why there are none."""
-    f = ss.selective.facts(dev) if dev else None
-    if not f:
-        return _block("layout", f"couldn't read the layout of Drive {disk['slotId']}")
-    if kind == "around-errors":
-        known = ss.areas.read_wanted(ss.TOOL.home, t).get(disk["serial"]) or {}
-        spans = ss.selective.around(known.get("sectors") or [], f["size"])
-        missing = f"health-monitor has no failed sectors for Drive {disk['slotId']}"
-    else:
-        spans = ss.selective.outside_scrubs(f["parts"], {a["name"] for a in storage.get("arrays") or []}, f["size"])
-        missing = f"Drive {disk['slotId']} isn't in a data array; an extended test reads all of it"
-    ctx.update(dev=dev, spans=spans, block=f["block"])
-    return None if spans else _block("area", missing)
 
 
 def check_run_now(slot, kind, cfg=None, t=None, state=None):
@@ -250,17 +225,7 @@ def run_now(slot, kind, override=False, cfg=None, dry_run=False, lock=True, wait
         disk = ctx["disk"]
         label = f"Drive {disk['slotId']} ({disk['serial']}, {disk.get('model', '?')})"
         if dry_run:
-            return Result(True, checks, f"(dry-run) would start {NAMES[kind]} on {label}.")
-        if ctx.get("spans"):
-            t = t or ss.now()
-            state = ss.load_state()
-            why = ss.start_area(state, disk["serial"], ctx["dev"], ctx["spans"], ctx["block"],
-                                f"manual:{disk['serial']}:{t.isoformat(timespec='seconds')}", kind, t)
-            if why:
-                return Result(False, checks, f"Couldn't start a test on {label}: {why}.")
-            ss.save_state(state, False)
-            ss.log(f"started {NAMES[kind]} on {label} by hand")
-            return Result(True, checks, f"Started {NAMES[kind]} on {label}.")
+            return Result(True, checks, f"(dry-run) would start a {kind} test on {label}.")
         try:
             status, body = ss.api("POST", f"/storage/disks/{disk['slotId']}/smart-tests",
                                   ctx["user_id"], {"type": kind})
@@ -283,7 +248,7 @@ def run_now(slot, kind, override=False, cfg=None, dry_run=False, lock=True, wait
             t = t or ss.now()
             end = t + ss.planner.test_length(cfg or ss.Config(ss.CONFIG_FILE), ctx.get("minutes"))
             ss.TOOL.nudge(ss.busy.in_the_way(ss.TOOL.others_busy(t), t, end, "manual"))
-        return Result(True, checks, f"Started {NAMES[kind]} on {label}.")
+        return Result(True, checks, f"Started a {kind} test on {label}.")
 
 
 # --------------------------------------------------------------------------- config edits

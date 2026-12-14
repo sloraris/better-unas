@@ -14,9 +14,9 @@
    Old-drive age               43800 power-on hours
    Retry after a failure       7 days
    Warning attributes          S5, S187, S197, S198
-   Test around new read errors [x] yes
    Per-drive intervals         (none)
-   Never test                  (none)                                         ↓
+   Never test                  (none)
+                                                                              ↓
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ The hourly check that starts tests when they're due. Off: saving removes its │
 │ timer; running tests finish. On: saving puts the timer back.                 │

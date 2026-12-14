@@ -33,7 +33,6 @@ class FakeActions:
     """Stands in for actions.py: records calls, answers with set checks."""
 
     Check = Check
-    NAMES = real_actions.NAMES
     blocking = staticmethod(real_actions.blocking)
     overridable = staticmethod(real_actions.overridable)
 

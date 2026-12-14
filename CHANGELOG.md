@@ -15,14 +15,6 @@
   doesn't count. Selective tests are listed as well.
 - smart-scheduler: a cancelled test shows as stopped, not failed, and its
   alert says so. It is still retried after 7 days.
-- smart-scheduler: when health-monitor finds sectors that can't be read, the
-  area around them is tested at the next hourly check with nothing else
-  running. On by default ("Test around new read errors"). It only reads.
-  health-monitor sends the result, says what can repair a sector that still
-  fails, and has the area tested once more after that.
-- smart-scheduler: two more tests to start by hand, on the Drive page and with
-  `run-now`: `around-errors`, and `outside-scrubs` for the parts of a drive
-  that UniFi's scrubs don't read.
 - health-monitor: one verdict per drive (Watch, At risk or Pre-fail) replaces
   the separate SMART counter alerts. Each message says what was found, the
   drive's and the array's health, what was running at the time, and what

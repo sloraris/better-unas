@@ -98,13 +98,6 @@
           "help": "SMART attributes to watch. A rise since the last test makes that drive due at once; a count that stays the same is ignored."
         },
         {
-          "key": "TEST_FAILED_SECTORS",
-          "type": "bool",
-          "label": "Test around new read errors",
-          "default": "yes",
-          "help": "When health-monitor finds sectors that can't be read, test the area around them once, at the next hourly check with nothing else running. It only reads, and usually takes under a minute. Needs health-monitor."
-        },
-        {
           "key": "INTERVAL_OVERRIDES",
           "type": "serial_map",
           "label": "Per-drive intervals",
