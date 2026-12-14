@@ -62,12 +62,13 @@ class ToolFolder(unittest.TestCase):
         self.base = os.path.join(self.home, "demo-tool")
         os.makedirs(os.path.join(self.base, "triggers"))
         os.makedirs(os.path.join(self.base, "__pycache__"))
+        os.makedirs(os.path.join(self.base, "history"))
         files = {"demo_tool.py": "# the script\n", "install.sh": "#!/bin/sh\n", "uninstall.sh": "#!/bin/sh\n",
                  "settings.json": json.dumps(SCHEMA), "config.example": "ENABLED=yes\n",
                  "triggers/demo-tool.service": "[Service]\nExecStart=@BASE@/demo_tool.py run\n",
                  "triggers/demo-tool.timer": "[Timer]\nOnCalendar=hourly\n",
                  "triggers/demo-tool.cron": "7 * * * * root @BASE@/demo_tool.py run --source cron\n",
-                 "__pycache__/x.pyc": "", "state.json": "{}", "config": "ENABLED=yes\n"}
+                 "__pycache__/x.pyc": "", "state.json": "{}", "history/S1.jsonl": "{}", "config": "ENABLED=yes\n"}
         for rel, text in files.items():
             with open(os.path.join(self.base, rel), "w") as f:
                 f.write(text)

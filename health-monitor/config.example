@@ -7,14 +7,15 @@
 ENABLED=yes
 
 # --- SMART counters -------------------------------------------------------------
-# Every drive in a bay. A rise in one of these is a warning:
+# Every drive in a bay. A rise in one of these puts the drive on Watch:
 # S5 reallocated, S187 reported uncorrectable, S197 pending, S198 offline
 # uncorrectable, S199 interface CRC (often a cable).
 WATCH_ATTRIBUTES=5,187,197,198
-# A rise this big in one reading is an error at once. So is a counter that
-# rises again before its alert clears.
+# A drive that gains this many bad sectors is At risk. So is one that gains any
+# after a finished long test.
 RISE_ERROR_JUMP=10
-# A SMART or btrfs alert clears after this many days with no further rise.
+# Watch clears after a passed long test and this many days with no new errors.
+# A btrfs alert clears after this many days with no further rise.
 QUIET_DAYS=7
 # Drives to leave out, by serial number, comma-separated.
 EXCLUDE_SERIALS=

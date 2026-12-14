@@ -18,7 +18,7 @@
     {
       "id": "smart",
       "title": "SMART counters",
-      "help": "Every drive in a bay. A rise is a warning; another soon after is an error.",
+      "help": "Every drive in a bay. A rise opens a verdict on the drive.",
       "fields": [
         {
           "key": "WATCH_ATTRIBUTES",
@@ -36,17 +36,17 @@
           "min": 1,
           "max": 255,
           "default": "5,187,197,198",
-          "help": "Any rise in one of these is a warning. Drives that are asleep are skipped, never woken."
+          "help": "A rise in one of these puts the drive on Watch. Drives that are asleep are skipped, never woken."
         },
         {
           "key": "RISE_ERROR_JUMP",
           "type": "int",
-          "label": "Error on a jump of",
-          "unit": "or more",
+          "label": "At risk from",
+          "unit": "bad sectors",
           "min": 1,
           "max": 100000,
           "default": "10",
-          "help": "A rise this big in one reading is an error at once. So is a counter that rises again before its alert clears."
+          "help": "A drive that gains this many bad sectors is At risk. So is one that gains any after a finished long test."
         },
         {
           "key": "QUIET_DAYS",
@@ -56,7 +56,7 @@
           "min": 1,
           "max": 365,
           "default": "7",
-          "help": "A SMART or btrfs alert clears after this many days with no further rise. A later rise opens it again."
+          "help": "Watch clears after a passed long test and this many days with no new errors. A btrfs alert clears after this many days."
         },
         {
           "key": "EXCLUDE_SERIALS",

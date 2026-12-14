@@ -9,6 +9,7 @@ import copy
 import datetime as dt
 import importlib.util
 import os
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,6 +23,7 @@ def load(name, path):
     return mod
 
 
+sys.path.insert(0, TOOL)      # monitor.py imports risk.py from beside it
 M = load("hm_monitor", os.path.join(TOOL, "monitor.py"))
 T0 = dt.datetime(2026, 11, 22, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=-7)))
 CFG = {"WATCH_ATTRIBUTES": [5, 187, 197, 198], "RISE_ERROR_JUMP": 10, "QUIET_DAYS": 7,
@@ -60,38 +62,16 @@ class Smart(unittest.TestCase):
         self.assertEqual(self.state["smart"], {"SER1": {"5": 0, "197": 3, "198": 14}})
         self.assertIn("baselined", self.state)
 
-    def test_a_rise_is_a_warning_written_drive_and_attribute(self):
-        self.run_at(T0, {"SER1": drive(3, S5=0, S197=0)})
-        out = self.run_at(T0 + dt.timedelta(minutes=15), {"SER1": drive(3, S5=0, S197=3)})
-        self.assertEqual(out, [("raise", "smart:SER1:197", "Drive 3 - S197 0->3 (SER1)", "warning")])
+    def rises(self, out):
+        """The counter changes in a sample's timeline entries (the verdicts are test_risk.py's)."""
+        return [(a[1], a[2]["text"]) for a in out if a[0] == "log" and a[2]["kind"] in ("sign", "fell")]
 
-    def test_a_second_rise_while_open_is_an_error(self):
-        self.run_at(T0, {"SER1": drive(3, S197=0)})
-        self.run_at(T0 + dt.timedelta(hours=1), {"SER1": drive(3, S197=2)})
-        out = self.run_at(T0 + dt.timedelta(days=2), {"SER1": drive(3, S197=4)})
-        self.assertEqual(out, [("raise", "smart:SER1:197",
-                                "Drive 3 - S197 2->4, rose again within 7 days (SER1)", "error")])
-        self.assertEqual(self.state["rises"]["smart:SER1:197"]["level"], "error")
-
-    def test_a_big_jump_is_an_error_at_once(self):
-        self.run_at(T0, {"SER1": drive(2, S5=0)})
-        out = self.run_at(T0 + dt.timedelta(hours=1), {"SER1": drive(2, S5=12)})
-        self.assertEqual(out, [("raise", "smart:SER1:5", "Drive 2 - S5 0->12, up 12 at once (SER1)", "error")])
-
-    def test_clears_after_quiet_days_and_a_later_rise_opens_it_again(self):
-        self.run_at(T0, {"SER1": drive(1, S197=0)})
-        self.run_at(T0 + dt.timedelta(hours=1), {"SER1": drive(1, S197=1)})
-        out = self.run_at(T0 + dt.timedelta(days=7, hours=1), {"SER1": drive(1, S197=1)})
-        self.assertEqual(out, [("clear", "smart:SER1:197",
-                                "No further rise in 7 days: Drive 1 - S197 0->1 (SER1)")])
-        out = self.run_at(T0 + dt.timedelta(days=8), {"SER1": drive(1, S197=2)})
-        self.assertEqual(out[0][3], "warning")                    # a fresh alert, not an escalation
-
-    def test_a_drop_is_quiet_and_moves_the_baseline(self):
+    def test_a_drop_moves_the_baseline(self):
         self.run_at(T0, {"SER1": drive(1, S197=3)})
-        self.assertEqual(self.run_at(T0 + dt.timedelta(hours=1), {"SER1": drive(1, S197=0)}), [])
+        out = self.run_at(T0 + dt.timedelta(hours=1), {"SER1": drive(1, S197=0)})
+        self.assertEqual(self.rises(out), [("SER1", "S197 fell 3->0")])
         out = self.run_at(T0 + dt.timedelta(hours=2), {"SER1": drive(1, S197=1)})
-        self.assertEqual(out[0][2], "Drive 1 - S197 0->1 (SER1)")
+        self.assertEqual(self.rises(out), [("SER1", "S197 rose 0->1")])
 
     def test_asleep_unread_and_excluded_drives_keep_their_baseline(self):
         self.run_at(T0, {"SER1": drive(1, S197=0), "SER2": drive(2, S197=0)})
@@ -100,7 +80,7 @@ class Smart(unittest.TestCase):
         self.assertEqual(self.run_at(T0 + dt.timedelta(hours=1), {"SER1": asleep, "SER2": drive(2, S197=9)}), [])
         self.assertEqual(self.state["smart"]["SER1"], {"197": 0})
         out = self.run_at(T0 + dt.timedelta(hours=2), {"SER1": drive(1, S197=1)})
-        self.assertEqual(out[0][1], "smart:SER1:197")
+        self.assertEqual(self.rises(out), [("SER1", "S197 rose 0->1")])
 
     def test_unwatched_attributes_and_newly_watched_ones(self):
         self.run_at(T0, {"SER1": drive(1, S197=0, S199=0)})
@@ -108,13 +88,13 @@ class Smart(unittest.TestCase):
         self.cfg["WATCH_ATTRIBUTES"] = [197, 199]
         # The first reading of a newly watched attribute is its baseline.
         self.assertEqual(self.run_at(T0 + dt.timedelta(hours=2), {"SER1": drive(1, S197=0, S199=5)}), [])
-        self.assertEqual(self.run_at(T0 + dt.timedelta(hours=3), {"SER1": drive(1, S197=0, S199=6)})[0][1],
-                         "smart:SER1:199")
+        out = self.run_at(T0 + dt.timedelta(hours=3), {"SER1": drive(1, S197=0, S199=6)})
+        self.assertEqual(self.rises(out), [("SER1", "S199 rose 5->6")])
 
     def test_a_drive_without_a_bay_number_is_named_by_serial(self):
         self.run_at(T0, {"SER1": drive(None, S5=0)})
         out = self.run_at(T0 + dt.timedelta(hours=1), {"SER1": drive(None, S5=1)})
-        self.assertEqual(out[0][2], "SER1 - S5 0->1 (SER1)")
+        self.assertTrue([a for a in out if a[0] == "raise"][0][2].startswith("SER1: Watch\n"))
 
 
 class PreFail(unittest.TestCase):
