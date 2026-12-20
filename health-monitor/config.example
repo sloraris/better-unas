@@ -11,8 +11,8 @@ ENABLED=yes
 # S5 reallocated, S187 reported uncorrectable, S197 pending, S198 offline
 # uncorrectable, S199 interface CRC (often a cable).
 WATCH_ATTRIBUTES=5,187,197,198
-# A drive that gains this many bad sectors is At risk. So is one that gains any
-# after a finished long test.
+# A drive with new bad sectors and at least this many in total is At risk. So is
+# one that gains more on another day or after a finished long test.
 RISE_ERROR_JUMP=10
 # Watch clears after a passed long test and this many days with no new errors.
 # A btrfs alert clears after this many days with no further rise.

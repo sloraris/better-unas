@@ -41,6 +41,7 @@ State it keeps, in state["drives"][serial]:
         "tested", "clean"     first long test to finish, last one to pass
         "failed"              long tests in a row that found an error
         "verdict", "msg"      what was last sent
+        "told", "told_at"     how many bad sectors that message covers, and when
 
 Standard library only.
 """
@@ -55,6 +56,7 @@ LEVEL = {WATCH: "warning", AT_RISK: "error", PREFAIL: "error"}
 BAD_SECTORS = ("197", "198", "5")       # counters of bad sectors, as shown first
 READ_ERRORS, CONNECTION = "187", "199"
 REPEAT_WITHIN = dt.timedelta(days=90)   # new damage this soon after clearing: At risk
+ANOTHER_DAY = dt.timedelta(days=1)      # more damage this long after the first: At risk
 GONE_AFTER = dt.timedelta(hours=1)      # out of its bay this long: the drive has left
 STALL = dt.timedelta(hours=3)
 TOO_SHORT = 0.5          # a pass in under this much of the drive's estimate didn't read it all
@@ -91,6 +93,12 @@ def bad_sectors(inc):
     """How many bad sectors an incident has found. The counters and the kernel
     log describe the same sectors, so the largest counts, not the sum."""
     return max([len(inc["sectors"])] + [inc["grown"].get(k, 0) for k in BAD_SECTORS])
+
+
+def total_bad(seen):
+    """How many bad sectors the drive has now, old ones included."""
+    raw = (seen.state.get("smart") or {}).get(seen.serial) or {}
+    return max(raw.get(k) or 0 for k in BAD_SECTORS)
 
 
 def open_incidents(state):
@@ -310,6 +318,9 @@ def _judge(seen, found, out):
     quiet = dt.timedelta(days=cfg["QUIET_DAYS"])
     late = bool(inc["tested"]) or t - _parse(inc["opened"]) > quiet
     before, other = bad_sectors(inc), False
+    # A long test reads the whole drive, so what it finds may be as old as the rest.
+    testing = bool(seen.r.get("progress") or found["tests"])
+    another_day = bool(before) and not testing and t - _parse(inc["opened"]) >= ANOTHER_DAY
 
     for k, (old, new) in found["rises"].items():
         inc["first"].setdefault(k, old)
@@ -336,7 +347,7 @@ def _judge(seen, found, out):
     again = was is None and cleared is not None and t - cleared < REPEAT_WITHIN
     reason = None
     if new or other:
-        reason = ("after_test" if was and inc["tested"] else "later" if was and late else "again" if again else None)
+        reason = ("after_test" if was and inc["tested"] else "later" if was and (late or (new and another_day)) else "again" if again else None)
 
     result = None
     for x in found["tests"]:
@@ -358,6 +369,8 @@ def _judge(seen, found, out):
         reason = reason or "tests"
     if bad_sectors(inc) >= cfg["RISE_ERROR_JUMP"]:
         reason = reason or "many"
+    if bad_sectors(inc) and total_bad(seen) >= cfg["RISE_ERROR_JUMP"]:
+        reason = reason or "many"            # old ones count once new ones turn up
 
     if found["dropped"]:
         inc["dropped"], inc["drops"] = True, inc.get("drops", 0) + 1
@@ -370,6 +383,13 @@ def _judge(seen, found, out):
     if verdict != was or (found["dropped"] and was == PREFAIL):
         inc["verdict"] = verdict
         inc["msg"] = verdict_text(seen, found, inc, reason, new)
+        inc["told"], inc["told_at"] = bad_sectors(inc), t.isoformat()
+        _log(out, serial, t, "verdict", first_lines(inc["msg"]), context)
+    elif _more_to_tell(inc, before, verdict, t):
+        # The count went up: a new message, at most once a day.
+        more = bad_sectors(inc) - inc["told"]
+        inc["msg"] = verdict_text(seen, found, inc, "more" if verdict == AT_RISK else None, more)
+        inc["told"], inc["told_at"] = bad_sectors(inc), t.isoformat()
         _log(out, serial, t, "verdict", first_lines(inc["msg"]), context)
     elif found["unifi"] is not None:
         out.append(("info", unifi_text(seen, found, inc), serial))
@@ -384,6 +404,14 @@ def _judge(seen, found, out):
     out.append(("raise", key, inc["msg"], LEVEL[verdict]))
     if result and verdict == was:
         out.append(("info", tested_text(seen, inc, result, quiet), serial))
+
+
+def _more_to_tell(inc, before, verdict, t):
+    """Whether the last message is a day old and covers fewer bad sectors than
+    there are now. An incident from an older version starts at what it had."""
+    told = inc.setdefault("told", before)
+    told_at = _parse(inc.setdefault("told_at", inc["opened"]))
+    return verdict != PREFAIL and bad_sectors(inc) > told and t - told_at >= ANOTHER_DAY
 
 
 def _only_connection(inc):
@@ -542,8 +570,9 @@ def found_text(seen, found, inc, reason, new):
         return "SMART reports the drive as failing"
     if reason == "tests":
         return f"{inc['failed']} long tests in a row found errors"
-    if reason in ("after_test", "later") and new:
-        tail = " after a finished long test" if reason == "after_test" else f" since {day(_parse(inc['opened']))}"
+    if reason in ("after_test", "later", "more") and new:
+        tail = (" after a finished long test" if reason == "after_test"
+                else f" since {day(_parse(inc['told_at' if reason == 'more' else 'opened']))}")
         return f"{new:,} more unreadable {'sector' if new == 1 else 'sectors'}{tail}"
     parts, sectors = [], bad_sectors(inc)
     if sectors:
@@ -551,6 +580,8 @@ def found_text(seen, found, inc, reason, new):
         counted = inc["grown"].get(k, 0)
         parts.append(count(sectors, "new bad sector" if k == "5" and counted else "new unreadable sector")
                      + (f" in {' and '.join(inc['areas'])}" if inc["areas"] else ""))
+        if total_bad(seen) > sectors:
+            parts.append(f"{total_bad(seen):,} bad sectors in total")
     for k in sorted(set(inc["grown"]) - set(BAD_SECTORS), key=int):
         n = inc["grown"][k]          # a counter picked in Settings has no name but its number
         parts.append(count(n, "new connection error") if k == CONNECTION else count(n, "new read error")

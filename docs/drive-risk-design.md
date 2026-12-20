@@ -37,13 +37,14 @@ The first sign of trouble on a drive opens an incident. Later signs join it.
 
 **The same damage counts once.** A read error on a sector that was already pending adds nothing, whoever triggered the read. The size of an incident is the largest of: the rise in S5, S197 or S198, and the number of distinct failed sectors in the kernel log.
 
-**Finding old damage isn't new damage.** Until the first long test after the incident finishes, more bad sectors belong to the same incident. If no test finishes within 7 days, later rises count as new.
+**Finding old damage isn't new damage.** Until the first long test after the incident finishes, more bad sectors belong to the same incident. What a long test finds while it runs belongs to it too. Outside a test, a rise a day or more after the first counts as new.
 
 ### At risk
 
 Any one of these:
 
-- the incident reaches 10 bad sectors (`RISE_ERROR_JUMP`)
+- the drive has new bad sectors and 10 or more in total, old ones included (`RISE_ERROR_JUMP`)
+- a count of bad sectors rises again a day or more after the incident opened, with no long test running
 - a counter rises after the incident's long test finished, or within 90 days of the last incident clearing
 - two long tests in a row end in a read failure
 
@@ -128,7 +129,7 @@ Drive health: SMART passed, no sectors replaced
 Array: degraded, 6 of 7 drives working, 1 more drive can fail safely
 ```
 
-**Sent when:** an incident opens, the verdict changes, UniFi's verdict changes, a long test finishes, the incident clears. Everything else goes to the timeline only. The shared repeat setting still applies.
+**Sent when:** an incident opens, the verdict changes, the number of bad sectors has gone up since the last message (at most once a day), UniFi's verdict changes, a long test finishes, the incident clears. Everything else goes to the timeline only. The shared repeat setting still applies.
 
 ## Context
 
