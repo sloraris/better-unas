@@ -14,13 +14,19 @@ verdicts are not yet: they are tested against one real drive's logs.
 | Verdict | When | Alert |
 |---|---|---|
 | Watch | First sign of trouble | warning |
-| At risk | The damage goes on: 10 or more bad sectors, more after a finished long test or within 90 days of the last time, or two failed long tests in a row | error: order a replacement |
+| At risk | New bad sectors on a drive with 10 or more in total, more of them on another day, after a finished long test or within 90 days of the last time, or two failed long tests in a row | error: order a replacement |
 | Pre-fail | SMART's overall result is "failed", or the array dropped the drive | error: replace it now |
 
 Signs are a rise in a watched counter, a new read error in the drive's log, a
 failed request in the kernel log, a failed long test, a drive dropped by its
 array, and UniFi's own warning. Reading a sector already known to be bad
 again adds nothing.
+
+Bad sectors a drive already had at the first check say nothing by themselves,
+but they count toward the 10 once new ones turn up. What a long test finds
+while it runs isn't damage from another day: it reads the whole drive, so it
+may find old spots. When the count goes up under the same verdict, the alert is
+updated at most once a day, and one cleared in the Alerts tab comes back.
 
 Watch clears after a passed long test and `QUIET_DAYS` (7) with no new errors.
 A long test that passes in under half the time the drive says it needs doesn't

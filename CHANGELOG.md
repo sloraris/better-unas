@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### health-monitor
+
+- **Old bad sectors count once new ones turn up.** A drive is At risk when it
+  has new bad sectors and 10 or more in total. Until now only the new ones
+  counted, so a drive going from 14 to 20 stayed at Watch, which isn't sent by
+  default. An open Watch is rated again at the next check.
+- **More bad sectors on another day means At risk**, unless a long test is
+  finding them. Until now that took a week or a finished long test.
+- An alert is updated when the count of bad sectors goes up, at most once a
+  day, and a cleared one comes back.
+
 ## v0.4.1 (2026-12-14)
 
 Alerts can be cleared, and those about SMART tests say how the test ended.

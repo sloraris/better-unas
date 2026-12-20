@@ -210,11 +210,70 @@ class Verdicts(unittest.TestCase):
         self.nas.set(S197=3)
         self.nas.sample()
         self.nas.set(S197=6)
-        self.assertEqual(self.nas.sample(2 * D), [])
-        self.nas.set(S197=7)
-        (level, msg), = self.nas.sample(6 * D)               # no test within 7 days: now it counts
-        self.assertEqual(level, "error")
+        self.assertEqual(self.nas.sample(2 * H), [])
+        self.assertEqual(self.nas.verdict(), "Watch")
+
+    def test_more_on_another_day_is_at_risk(self):
+        self.nas.set(S197=3)
+        self.nas.sample()
+        self.nas.set(S197=4)
+        (level, msg), = self.nas.sample(D)
+        self.assertEqual((level, self.nas.verdict()), ("error", "At risk"))
         self.assertIn("1 more unreadable sector since 12 Dec", msg)
+
+    def test_what_the_first_long_test_finds_is_not_more_damage(self):
+        nas = self.nas
+        nas.set(S197=3)
+        nas.sample()
+        nas.drives["SER7"]["progress"] = {"left": 50, "minutes": 571}
+        nas.set(S197=5)
+        (level, msg), = nas.sample(2 * D)                    # the message follows the count
+        self.assertEqual((level, nas.verdict()), ("warning", "Watch"))
+        self.assertIn("Problem: 5 new unreadable sectors\n", msg)
+        nas.drives["SER7"]["progress"] = None
+        nas.set(S197=6)
+        nas.finish_test("failed")
+        self.assertEqual(nas.verdict(), "Watch")
+
+    def test_old_bad_sectors_count_once_new_ones_turn_up(self):
+        nas = Nas()
+        nas.set("SER5", S198=14)                             # there since before the first check
+        nas.state.clear()
+        self.assertEqual(nas.sample(), [])
+        self.assertEqual(nas.verdict("SER5"), "OK")
+        nas.set("SER5", S197=6, S198=20)
+        (level, msg), = nas.sample()
+        self.assertEqual((level, nas.verdict("SER5")), ("error", "At risk"))
+        self.assertIn("Problem: 6 new unreadable sectors, 20 bad sectors in total\n", msg)
+
+    def test_an_open_watch_from_an_older_version_is_rated_again(self):
+        nas = Nas()
+        nas.set("SER5", S197=6, S198=20)
+        at = nas.t.isoformat()
+        nas.state["smart"]["SER5"].update({"197": 6, "198": 20})
+        nas.state["drives"]["SER5"]["incident"] = {
+            "opened": at, "last": at, "first": {"197": 0, "198": 14}, "now": {"197": 6, "198": 20},
+            "grown": {"197": 6, "198": 6}, "sectors": [], "areas": [], "tested": None, "clean": None, "failed": 0,
+            "errors": 0, "verdict": "Watch", "msg": "Drive 5: Watch"}
+        (level, msg), = nas.sample(2 * D)
+        self.assertEqual((level, nas.verdict("SER5")), ("error", "At risk"))
+        self.assertIn("6 new unreadable sectors, 20 bad sectors in total", msg)
+        self.assertEqual(nas.sample(), [])
+
+    def test_a_growing_count_gets_a_new_message_at_most_once_a_day(self):
+        nas = self.nas
+        nas.set(S197=12)
+        nas.sample()
+        for n in (13, 14):
+            nas.set(S197=n)
+            self.assertEqual(nas.sample(H), [])
+        (level, msg), = nas.sample(D)                        # both, together
+        self.assertEqual(level, "error")
+        self.assertTrue(msg.startswith("Drive 7: At risk\n"))
+        self.assertIn("Problem: 2 more unreadable sectors since 12 Dec", msg)
+        self.assertEqual(nas.sample(5 * D), [])              # nothing new, nothing said
+        nas.set(S197=3)
+        self.assertEqual(nas.sample(D), [])                  # nor when a count falls
 
     def test_replacing_known_bad_sectors_is_not_new_damage(self):
         self.nas.set(S197=4)
