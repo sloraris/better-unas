@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.4.2 (2026-12-20)
+
+A drive that keeps getting worse is rated At risk sooner, so the alert is sent.
 
 ### health-monitor
 
