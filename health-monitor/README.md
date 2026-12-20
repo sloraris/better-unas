@@ -28,6 +28,10 @@ while it runs isn't damage from another day: it reads the whole drive, so it
 may find old spots. When the count goes up under the same verdict, the alert is
 updated at most once a day, and one cleared in the Alerts tab comes back.
 
+An alert says how many more drives the array can lose, counting only the ones
+it has lost. It also names the other drives that are at risk, and says so when
+losing those would leave the array without protection.
+
 Watch clears after a passed long test and `QUIET_DAYS` (7) with no new errors.
 A long test that passes in under half the time the drive says it needs doesn't
 count. At risk and Pre-fail stay until the drive leaves its bay or the verdict is

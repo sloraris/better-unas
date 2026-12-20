@@ -67,7 +67,9 @@ class Nas:
         self.out = M.sample(self.cfg, self.state, readings, self.t)
         msgs, last = [], self.state.setdefault("test_alerts", {})
         for a in self.out:
-            if a[0] == "raise" and last.get(a[1]) != a[2]:       # Alerts sends a message once
+            if a[0] == "reword" and a[1] in last:                # changed, not sent
+                last[a[1]] = a[2]
+            elif a[0] == "raise" and last.get(a[1]) != a[2]:       # Alerts sends a message once
                 last[a[1]] = a[2]
                 msgs.append((a[3], a[2]))
             elif a[0] == "clear" and last.pop(a[1], None):
@@ -420,6 +422,80 @@ class Dropped(unittest.TestCase):
         self.nas.drives["SER7"] = gone
         self.nas.sample()
         self.assertEqual(self.nas.verdict(), "At risk")
+
+
+class WeakArray(unittest.TestCase):
+    """What an alert says about the other drives in the array."""
+
+    def setUp(self):
+        self.nas = Nas()
+
+    def text(self, serial):
+        return self.nas.state["drives"][serial]["incident"]["msg"]
+
+    def test_a_second_drive_at_risk(self):
+        nas = self.nas
+        nas.set("SER7", S5=10)
+        (_, msg), = nas.sample()
+        self.assertIn("Array: healthy, 2 more drives can fail safely\n", msg)
+        self.assertNotIn("Replace soon", msg)
+        nas.set("SER5", S5=10)
+        (_, msg), = nas.sample()                             # Drive 7's isn't sent again
+        self.assertIn("Array: healthy, 2 more drives can fail safely. Drive 7 is also at risk\n"
+                      "Replace soon: if both fail, the array has no protection left\n", msg)
+        self.assertTrue(msg.startswith("Drive 5: At risk"))
+        self.assertIn("Drive 5 is also at risk\nReplace soon: if both fail", self.text("SER7"))
+        self.assertIn(("reword", "drive:SER7", self.text("SER7")), nas.out)
+        self.assertEqual(nas.sample(), [])
+        self.assertFalse([a for a in nas.out if a[0] == "reword"])
+        # Replaced: the other alert goes back to what it said, quietly.
+        R.clear(nas.state, "SER5", nas.t)
+        self.assertEqual(nas.sample(), [])
+        self.assertIn("2 more drives can fail safely\n", self.text("SER7"))
+        self.assertNotIn("Replace soon", self.text("SER7"))
+
+    def test_both_at_once_name_each_other(self):
+        for s in ("SER5", "SER7"):
+            self.nas.set(s, S5=10)
+        msgs = self.nas.sample()
+        self.assertEqual(len(msgs), 2)
+        self.assertIn("Drive 7 is also at risk", msgs[0][1])
+        self.assertIn("Drive 5 is also at risk", msgs[1][1])
+        self.assertFalse([a for a in self.nas.out if a[0] == "reword"])
+        self.assertTrue(any("Drive 7 is also at risk" in x for x in self.nas.logged()))
+
+    def test_three_weak_drives(self):
+        for s in ("SER2", "SER5", "SER7"):
+            self.nas.set(s, S5=10)
+        self.assertIn("Drive 5 and Drive 7 are also at risk\nReplace soon: if more than 2 of these 3 drives fail, "
+                      "the array loses data", self.nas.sample()[0][1])
+
+    def test_a_watch_drive_names_the_one_at_risk(self):
+        self.nas.set("SER7", S5=10)
+        self.nas.sample()
+        self.nas.set("SER5", S197=1)
+        (_, msg), = self.nas.sample()
+        self.assertIn("can fail safely. Drive 7 is at risk\n", msg)
+        self.assertNotIn("Replace soon", msg)                # one weak drive, two to spare
+
+    def test_a_lost_drive_is_counted_once(self):
+        nas = self.nas
+        nas.set("SER7", S5=10)
+        nas.sample()
+        nas.members.pop("SER5")
+        nas.md["md3"]["degraded"] = 1
+        (_, msg), = nas.sample()
+        self.assertTrue(msg.startswith("Drive 5: Pre-fail"))
+        self.assertIn("Array: degraded, 6 of 7 drives working, 1 more drive can fail safely. Drive 7 is at risk\n"
+                      "Replace soon: if it fails, the array has no protection left", msg)
+        self.assertIn("Array: degraded, 6 of 7 drives working, 1 more drive can fail safely\n", self.text("SER7"))
+
+    def test_nothing_to_spare(self):
+        self.nas.md["md3"]["level"] = "raid0"
+        for s in ("SER5", "SER7"):
+            self.nas.set(s, S5=10)
+        self.assertIn("no more drives can fail safely. Drive 7 is also at risk\n"
+                      "Replace soon: if one more drive fails, the array loses data", self.nas.sample()[0][1])
 
 
 class Upgrade(unittest.TestCase):

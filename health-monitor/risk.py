@@ -24,7 +24,8 @@ finished. On top of monitor.py's, the readings used here are all optional:
                                 busy registry's windows
     readings["scheduler"]       True if smart-scheduler is installed and on
 
-Actions are monitor.py's, plus ("info", message, serial) and ("log", serial, entry)
+Actions are monitor.py's, plus ("info", message, serial), ("reword", key,
+message) for an open alert's text when only the rest of the array changed, and ("log", serial, entry)
 for the drive's timeline.
 
 State it keeps, in state["drives"][serial]:
@@ -126,6 +127,7 @@ def update(cfg, state, readings, changes, scrubs, t):
     for e in readings.get("kernel") or []:
         kernel.setdefault(e["serial"], []).append(e)
 
+    sent = {s: d["incident"]["msg"] for s, d in open_incidents(state).items()}
     signs = {}
     for serial in sorted((set(smart) | dropped) - excluded):
         signs[serial] = _signs(cfg, state, readings, serial, changes.get(serial) or {},
@@ -140,7 +142,32 @@ def update(cfg, state, readings, changes, scrubs, t):
         for serial in ((readings.get("md") or {}).get(array) or {}).get("members") or {}:
             _log(out, serial, t, "scrub", f"Array check on {array} finished, {count(mismatches, 'mismatch', 'mismatches')}")
     _departed(state, readings, smart, dropped, out, t)
+    for serial in set(signs) & set(open_incidents(state)):
+        _array_news(Seen(cfg, state, readings, serial, rates.get(serial), [], t), sent.get(serial), out)
     return out
+
+
+def _array_news(seen, sent, out):
+    """Bring the array's lines in a drive's message up to date, now that every
+    drive has its verdict. A message going out anyway gets them first; one that
+    was sent before is reworded and not sent again."""
+    inc, lines = seen.ds["incident"], array_lines(seen)
+    old = inc["msg"]
+    if not lines or "\nArray: " not in old:
+        return
+    kept = [ln for ln in old.split("\n") if not ln.startswith("Replace soon: ")]
+    at = next(i for i, ln in enumerate(kept) if ln.startswith("Array: "))
+    inc["msg"] = msg = "\n".join(kept[:at] + lines + kept[at + 1:])
+    if msg == old:
+        return
+    key = f"drive:{seen.serial}"
+    for i, a in enumerate(out):
+        if a[0] == "raise" and a[1] == key:
+            out[i] = (*a[:2], msg, *a[3:])
+        elif a[0] == "log" and a[1] == seen.serial and a[2]["text"] == first_lines(old):
+            a[2]["text"] = first_lines(msg)
+    if old == sent:
+        out.insert(0, ("reword", key, msg))
 
 
 class Seen:
@@ -548,9 +575,7 @@ def verdict_text(seen, found, inc, reason, new):
     if what:
         lines.append(f"Problem: {what}")
     lines.append(f"Drive health: {health(seen)}")
-    array = array_text(seen)
-    if array:
-        lines.append(f"Array: {array}")
+    lines += array_lines(seen)
     if found["damage"]:
         lines.append(f"Activity: {at_the_time(seen)}")
     if found["reasons"] and (bad_sectors(inc) or inc["verdict"] != WATCH):
@@ -606,8 +631,10 @@ def health(seen):
     return ", ".join(parts) or "SMART can't be read"
 
 
-def array_text(seen):
-    """The data array this drive is in (or was)."""
+def array_lines(seen):
+    """How the data array this drive is in (or was) is doing, and which of its
+    other drives are at risk. Those still work, so they count as spare; a line
+    of its own says when they could use all of that up."""
     for array, r in sorted((seen.readings.get("md") or {}).items()):
         if not r.get("data") or seen.serial not in (set(r.get("members") or {})
                                                     | set((seen.state.get("members") or {}).get(array) or ())):
@@ -615,10 +642,31 @@ def array_text(seen):
         n, missing = r.get("disks") or len(r.get("members") or {}), r.get("degraded") or 0
         spare = (n - 1 if r.get("level") == "raid1" else SPARE.get(r.get("level"), 0)) - missing
         lose = f"{count(spare, 'more drive')} can fail safely" if spare > 0 else "no more drives can fail safely"
-        if missing:
-            return f"degraded, {n - missing} of {n} drives working, {lose}"
-        return f"healthy, {lose}"
-    return None
+        text = f"degraded, {n - missing} of {n} drives working, {lose}" if missing else f"healthy, {lose}"
+        weak = {}
+        for s in r.get("members") or {}:
+            inc = (seen.state["drives"].get(s) or {}).get("incident") or {}
+            if inc.get("verdict") in (AT_RISK, PREFAIL) and not inc.get("dropped"):
+                weak[s] = inc["verdict"]
+        mine = weak.pop(seen.serial, None)
+        for verdict, what in ((PREFAIL, "failing"), (AT_RISK, "at risk")):
+            names = sorted(name_of(s, seen.state["drives"][s].get("drive")) for s, v in weak.items() if v == verdict)
+            if names:
+                also = " also" if verdict == mine else ""
+                text += f". {_and(names)} {'is' if len(names) == 1 else 'are'}{also} {what}"
+        lines, total = [f"Array: {text}"], len(weak) + bool(mine)
+        if weak and total >= max(spare, 1):
+            lines.append("Replace soon: " + (
+                "if one more drive fails, the array loses data" if spare <= 0 else
+                f"if more than {spare} of these {total} drives fail, the array loses data" if total > spare else
+                f"if {'it fails' if total == 1 else 'both fail' if total == 2 else f'all {total} fail'}, "
+                "the array has no protection left"))
+        return lines
+    return []
+
+
+def _and(names):
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def load(rate):

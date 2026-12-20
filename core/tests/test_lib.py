@@ -427,6 +427,18 @@ class AlertModel(ToolFolder):
         self.assertEqual([m["msg"] for m in a.outbox], ["test failed", "failed again"])
         self.assertTrue(lib_alerts.listing(state)[0]["active"])
 
+    def test_rewording_sends_nothing(self):
+        state = {}
+        a = self.alerts(self.cfg(SEND_ALERTS="tests"), state)
+        a.reword("t", "nothing open")
+        self.assertEqual(a.active, {})
+        a.raise_("t", "one", "error", "tests")
+        lib_alerts.clear_by_hand(state, ["t"], T0)
+        a.reword("t", "two")
+        a.raise_("t", "two", "error", "tests")
+        self.assertEqual([m["msg"] for m in a.outbox], ["one"])
+        self.assertEqual((a.active["t"]["msg"], lib_alerts.open_alerts(state)), ("two", {}))     # still cleared
+
     def test_a_cleared_alert_goes_without_a_message(self):
         state = {}
         a = self.alerts(self.cfg(SEND_ALERTS="tests"), state)
