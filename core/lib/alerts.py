@@ -110,6 +110,11 @@ class Alerts:
                             "since": (a or {}).get("since", t.isoformat())}
         self._queue(level, msg, kind)
 
+    def reword(self, key, msg):
+        """Keep an open alert's text up to date, without sending it again."""
+        if key in self.active:
+            self.active[key]["msg"] = msg
+
     def clear(self, key, msg=None):
         a = self.active.pop(key, None)
         if a:

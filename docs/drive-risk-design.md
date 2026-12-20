@@ -129,6 +129,15 @@ Drive health: SMART passed, no sectors replaced
 Array: degraded, 6 of 7 drives working, 1 more drive can fail safely
 ```
 
+When another drive in the array is at risk too:
+
+```
+Array: healthy, 2 more drives can fail safely. Drive 7 is also at risk
+Replace soon: if both fail, the array has no protection left
+```
+
+A drive at risk still works, so it isn't taken off the number that can fail safely. The second line shows when the weak drives are as many as that number or more. Both lines follow the array in alerts that are already open, without sending them again.
+
 **Sent when:** an incident opens, the verdict changes, the number of bad sectors has gone up since the last message (at most once a day), UniFi's verdict changes, a long test finishes, the incident clears. Everything else goes to the timeline only. The shared repeat setting still applies.
 
 ## Context

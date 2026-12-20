@@ -446,6 +446,8 @@ def cmd_run(cfg, args):
     for action in monitor.sample(cfg.typed, state, readings, t):
         if action[0] == "raise":
             alerts.raise_(*action[1:], kind=alert_kind(state, action[1]))
+        elif action[0] == "reword":
+            alerts.reword(action[1], action[2])
         elif action[0] == "clear":
             alerts.clear(action[1], action[2])
         elif action[0] == "info":

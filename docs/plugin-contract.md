@@ -363,7 +363,8 @@ def clear_alerts(ctx, ids):
 A cleared alert keeps its entry in `state["alerts"]` with `cleared` set, so
 `raise_()` stays quiet while the message and level are the same and opens it
 again when either changes. `alerts.open_alerts(state)` leaves the cleared ones
-out; use it for the Home card and the tool's state. Keep a message free of
+out; use it for the Home card and the tool's state. `reword(key, msg)` updates
+an alert's text without sending it or opening a cleared one. Keep a message free of
 anything that changes at every check, or clearing it won't last.
 
 ### `validate(values)`: cross-field rules (optional)

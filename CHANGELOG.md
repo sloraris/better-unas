@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### health-monitor
+
+- A drive's alert names the other drives in its array that are at risk or
+  failing. When those could use up all the array's protection, a "Replace soon"
+  line says so. The number of drives that can fail safely still counts only
+  the ones the array has lost.
+- The array's lines in an open alert stay up to date without sending it again.
+
 ## v0.4.2 (2026-12-20)
 
 A drive that keeps getting worse is rated At risk sooner, so the alert is sent.
