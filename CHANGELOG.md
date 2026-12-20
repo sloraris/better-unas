@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.4.3 (2026-12-20)
+
+Drive alerts take the rest of the array into account.
 
 ### health-monitor
 
