@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### smart-scheduler
+
+- **Urgent tests start again.** A drive due at once, after a rise in its bad
+  sector counts or for its first test, was never started: each run marked it
+  due a moment after the time it checked against. It starts at the next hourly
+  run now.
+- A drive whose last test this tool didn't start had no counts to compare
+  with, so a rise in them went unseen. Its counts at the next check are saved,
+  and a rise from those makes it due.
+
 ## v0.4.3 (2026-12-20)
 
 Drive alerts take the rest of the array into account.

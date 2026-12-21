@@ -449,15 +449,18 @@ def test_alert(h, info, cfg):
     return "\n".join(lines), level
 
 
-def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
-    """Gather per-drive facts and work out when each one is due. Each drive
-    record carries its UniFi Drive test history ("history") for the callers
-    that show it."""
+def evaluate_drives(cfg, storage, user_id, state, alerts, report=True, t=None):
+    """Gather per-drive facts and work out when each one is due at `t` (now
+    if not given). Each drive record carries its UniFi Drive test history
+    ("history") for the callers that show it.
+
+    Pass the caller's own `t`: a drive due at once is due at that moment, and
+    one read a little later would never be due at the caller's."""
     attr_ids = set(cfg["WARN_ATTRIBUTES"])
     excluded = set(cfg["EXCLUDE_SERIALS"])
     devices = serial_to_device()
     drives_state = state.setdefault("drives", {})
-    t = now()
+    t = t or now()
     result = []
     disks = [d for d in storage["disks"] if d.get("serial") and d.get("smartTestSupported")]
     for d, (smart, fetched, failed) in zip(disks, read_drives(disks, devices, attr_ids, excluded, user_id)):
@@ -502,6 +505,12 @@ def evaluate_drives(cfg, storage, user_id, state, alerts, report=True):
         info["attrs"] = attrs
         ds = drives_state.setdefault(serial, {})
         baseline = ds.get("attrs_at_last_test")
+        if baseline is None and attrs and report:
+            # No counts from when its last test started (a test this tool
+            # didn't start, or none yet): from now on, a rise from these counts.
+            ds["attrs_at_last_test"] = dict(attrs)
+            log(f"Drive {slot} ({serial}): no counts saved from its last test; watching for rises from "
+                + ", ".join(f"S{k} {v}" for k, v in sorted(attrs.items(), key=lambda kv: int(kv[0]))))
 
         # Report finished tests we have not reported yet.
         for h in finished if report else ():
@@ -788,7 +797,7 @@ def cmd_run(cfg, args):
     state.pop("snoozes", None)           # v0.3.0's per-drive snoozes
     storage, user_id = self_check(cfg, state, alerts, dry)
     if storage is not None and user_id:
-        drives = evaluate_drives(cfg, storage, user_id, state, alerts)
+        drives = evaluate_drives(cfg, storage, user_id, state, alerts, t=t)
         for d in drives:
             if not d.get("running"):
                 state.get("drives", {}).get(d["serial"], {}).pop("running_tier", None)
@@ -864,8 +873,8 @@ def cmd_status(cfg, args):
     if not user_id:
         print(f"Can't use {label}: {err or 'it no longer exists'}.")
         return 1
-    drives = evaluate_drives(cfg, storage, user_id, json.loads(json.dumps(state)), alerts, report=False)
     t = now()
+    drives = evaluate_drives(cfg, storage, user_id, json.loads(json.dumps(state)), alerts, report=False, t=t)
     print("Extended SMART tests\n")
     for d in sorted(drives, key=lambda d: int(d["slot"]) if str(d["slot"]).isdigit() else 99):
         last = parse_time(d.get("last"))
