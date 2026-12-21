@@ -34,7 +34,9 @@ or moved drives are handled automatically.
 A count that stays where it is changes nothing: a drive with 14
 offline-uncorrectable sectors that keeps passing its tests is on its normal
 interval. Only a rise counts. If the counts rise again while the test runs,
-the drive is due again. When several drives are due, one with a rise or a
+the drive is due again. A rise is measured from the counts when this tool
+started the last test. For a drive whose last test was started some other
+way, it is measured from the counts at the first check without them. When several drives are due, one with a rise or a
 UniFi warning goes first.
 
 The most urgent due drive gets a test only when all of these hold:

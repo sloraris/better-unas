@@ -104,7 +104,8 @@ def read_all(ss, ctx):
         raise CalendarError(f"Can't read SMART history as {who}: {err or 'it no longer exists'}.")
 
     scratch = json.loads(json.dumps(state))   # evaluate_drives may touch state; never ours
-    drives = ss.evaluate_drives(cfg, storage, user_id, scratch, ss.Alerts(cfg, scratch, True), report=False)
+    drives = ss.evaluate_drives(cfg, storage, user_id, scratch, ss.Alerts(cfg, scratch, True), report=False,
+                                t=t)
     by_serial = {d["serial"]: d for d in drives}
     days, problems = {}, []
 

@@ -73,6 +73,25 @@ class TierTests(unittest.TestCase):
         self.assertIn((NOON, NOON + ss.planner.test_length(self.cfg, 571), "smart-scheduler test on Drive 6",
                        "running", "urgent"), self.published)
 
+    def test_urgent_test_starts_while_the_clock_moves(self):
+        # On a NAS each call to now() is a little later than the last.
+        ticks = iter(NOON + dt.timedelta(milliseconds=n) for n in range(10000))
+        ss.now = lambda: next(ticks)
+
+        class Args:
+            dry_run, source = False, "timer"
+        ss.cmd_run(self.cfg, Args)
+        self.assertEqual(self.posts(), ["6"])
+
+    def test_a_drive_with_no_saved_counts_starts_from_what_it_has(self):
+        self.fake.attrs["SERIAL4"] = {"197": 2}
+        self.run_at(NOON)
+        self.assertEqual(self.state["drives"]["SERIAL4"]["attrs_at_last_test"], {"197": 2})
+        self.assertNotIn("4", self.posts())                 # no rise yet: what it had says nothing
+        self.fake.attrs["SERIAL4"] = {"197": 3}
+        self.run_at(NOON + dt.timedelta(hours=1))
+        self.assertIn("4", self.posts())
+
     def test_routine_test_waits_for_the_window(self):
         self.fake.attrs["SERIAL6"] = {"198": 10}        # no rise
         self.fake.history["4"] = []                      # never tested: a routine baseline
