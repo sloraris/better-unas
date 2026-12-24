@@ -149,6 +149,8 @@ class MarkerTests(unittest.TestCase):
         rose = ss.planner.assess(cfg, {"serial": "S", "state": "optimal"}, [], {"197": 3}, {"197": 1}, t)
         self.assertEqual((rose["risk"], rose["rising"]), ([], True))
         self.assertEqual(sd.markers(dict(risky, last="x")), ["risk"])
+        building = ss.planner.assess(cfg, {"serial": "S", "state": "initializing", "riskReasons": []}, [], {}, None, t)
+        self.assertEqual(building["risk"], [])
 
 
 class DrivesScreenTests(DrivesFixture, unittest.TestCase):

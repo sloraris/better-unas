@@ -18,7 +18,8 @@ finished. On top of monitor.py's, the readings used here are all optional:
     readings["kernel"]          [{"serial", "sector", "op"}]: new failed requests
     readings["layout"]          {serial: [{"start", "size", "array"}]}
     readings["unifi"]           {serial: [reasons]} for every drive in a bay
-                                (empty when fine), or None if unreadable
+                                (empty when fine; "state <name>" for a state
+                                that isn't a risk), or None if unreadable
     readings["io"], ["boot"]    {serial: sectors moved since boot}, the boot's id
     readings["jobs"]            [{"label", "kind", "drive", "start", "end"}]: the
                                 busy registry's windows
@@ -43,6 +44,7 @@ State it keeps, in state["drives"][serial]:
         "failed"              long tests in a row that found an error
         "verdict", "msg"      what was last sent
         "told", "told_at"     how many bad sectors that message covers, and when
+        "unifi"               UniFi's reasons when it opened (missing before v0.4.4)
 
 Standard library only.
 """
@@ -332,6 +334,11 @@ def _judge(seen, found, out):
     cfg, ds, t, serial = seen.cfg, seen.ds, seen.t, seen.serial
     inc = ds["incident"]
     sign = found["damage"] or found["failing"] or (found["unifi"] and not inc)
+    if inc and not sign and (seen.readings.get("unifi") or {}).get(serial) == [] and _false_alarm(inc):
+        text = f"{seen.name}: Clear\nUniFi reports no problem with this drive, and no errors were found."
+        out.append(("clear", f"drive:{serial}", text))
+        _log(out, serial, t, "cleared", first_lines(text))
+        inc = ds["incident"] = None      # not "cleared": there was no damage to come back
     if not inc and not sign:
         for x in found["tests"]:
             _log(out, serial, t, "test", test_text(x))
@@ -340,7 +347,7 @@ def _judge(seen, found, out):
     if not inc:
         inc = ds["incident"] = {"opened": t.isoformat(), "last": t.isoformat(), "first": {}, "now": {}, "grown": {},
                                 "sectors": [], "areas": [], "tested": None, "clean": None, "failed": 0,
-                                "errors": 0, "verdict": None, "msg": ""}
+                                "errors": 0, "verdict": None, "msg": "", "unifi": found["reasons"]}
     context = at_the_time(seen)
     quiet = dt.timedelta(days=cfg["QUIET_DAYS"])
     late = bool(inc["tested"]) or t - _parse(inc["opened"]) > quiet
@@ -420,8 +427,8 @@ def _judge(seen, found, out):
         _log(out, serial, t, "verdict", first_lines(inc["msg"]), context)
     elif found["unifi"] is not None:
         out.append(("info", unifi_text(seen, found, inc), serial))
-        _log(out, serial, t, "unifi", "UniFi reports the drive as at risk" if found["unifi"]
-             else "UniFi no longer reports the drive as at risk")
+        _log(out, serial, t, "unifi", f"UniFi {unifi_says(found['reasons'], 'the drive')}" if found["unifi"]
+             else "UniFi no longer reports a problem with the drive")
 
     if verdict == WATCH and _clears(inc, t, quiet):
         _close(seen, inc, out)
@@ -431,6 +438,15 @@ def _judge(seen, found, out):
     out.append(("raise", key, inc["msg"], LEVEL[verdict]))
     if result and verdict == was:
         out.append(("info", tested_text(seen, inc, result, quiet), serial))
+
+
+def _false_alarm(inc):
+    """Whether an incident rests on nothing but UniFi's word, from a version
+    that took every state but "optimal" for a risk. Those didn't keep UniFi's
+    reasons, so a real warning UniFi has since withdrawn looks the same."""
+    return ("unifi" not in inc and inc["verdict"] == WATCH
+            and "Problem: UniFi reports this drive as at risk" in inc["msg"].split("\n")
+            and not (inc["grown"] or inc["sectors"] or inc["errors"] or inc["failed"] or inc.get("drops")))
 
 
 def _more_to_tell(inc, before, verdict, t):
@@ -579,7 +595,7 @@ def verdict_text(seen, found, inc, reason, new):
     if found["damage"]:
         lines.append(f"Activity: {at_the_time(seen)}")
     if found["reasons"] and (bad_sectors(inc) or inc["verdict"] != WATCH):
-        lines.append("UniFi: also reports this drive as at risk")
+        lines.append(f"UniFi: also {unifi_says(found['reasons'], 'this drive')}")
     if found["damage"] and (found["link"] or CONNECTION in found["rises"]):
         lines.append("Possible connection fault: check that the drive is seated firmly")
     if found["damage"] and seen.others:
@@ -616,7 +632,7 @@ def found_text(seen, found, inc, reason, new):
     if inc["failed"]:
         parts.append("a failed long test")
     if not parts and found["reasons"]:
-        parts.append("UniFi reports this drive as at risk")
+        parts.append(f"UniFi {unifi_says(found['reasons'], 'this drive')}")
     return ", ".join(parts) + (", the second time in 90 days" if reason == "again" else "")
 
 
@@ -731,12 +747,20 @@ def tested_text(seen, inc, result, quiet):
     return head + "Long test found errors. A second failed test in a row means At risk."
 
 
+def unifi_says(reasons, drive):
+    """At risk only when UniFi says so; any other state goes by its own name."""
+    states = [r[len("state "):] for r in reasons if r.startswith("state ")]
+    if states and len(states) == len(reasons):
+        return f'lists {drive} as "{states[0]}"'
+    return f"reports {drive} as at risk"
+
+
 def unifi_text(seen, found, inc):
     head = f"{seen.name}: still {inc['verdict']}\n"
     if not found["unifi"]:
-        return head + "UniFi no longer reports it as at risk."
-    return head + "UniFi reports it as at risk. " + ("New errors were found too." if found["damage"]
-                                                     else "No new damage.")
+        return head + "UniFi no longer reports a problem with it."
+    return head + f"UniFi {unifi_says(found['reasons'], 'it')}. " + ("New errors were found too." if found["damage"]
+                                                                    else "No new damage.")
 
 
 def area_of(readings, serial, sector):

@@ -172,7 +172,7 @@ def markers(d):
 
         failed    ✗  the last extended test failed, or the history is unreadable
         risk      ▲  UniFi flags the drive itself (a risk reason or a state
-                     other than optimal)
+                     other than optimal or initializing)
         warning   !  a watched SMART count rose and no clean test followed
         baseline  ◇  no extended test has passed yet: the next sets the baseline
         excluded  –  excluded in config

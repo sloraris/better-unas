@@ -101,9 +101,19 @@ def bay_drives(unifi=None):
     return {s: {"device": d["device"], "drive": None} for s, d in devices.items() if d["tran"] == "sata"}
 
 
+def unifi_reasons(disk):
+    """Why UniFi flags a drive, from its entry in GET /storage: its risk
+    reasons, or else its state, as "state <name>" unless that is "atRisk".
+    Drives are "initializing" while a new pool is built: nothing is wrong."""
+    reasons, state = [str(x) for x in disk.get("riskReasons") or []], disk.get("state")
+    if reasons or state in (None, "optimal", "initializing"):
+        return reasons
+    return ["at risk" if state == "atRisk" else f"state {state}"]
+
+
 def storage_drives():
-    """{serial: {"slot": bay number, "reasons": [UniFi's reasons the drive is
-    at risk]}} from GET /storage, or None if it can't be read."""
+    """{serial: {"slot": bay number, "reasons": unifi_reasons()}} from GET
+    /storage, or None if it can't be read."""
     try:
         with urllib.request.urlopen(API + "/storage", timeout=15) as r:
             data = json.loads(r.read())
@@ -114,10 +124,7 @@ def storage_drives():
     out = {}
     for d in data["disks"]:
         if isinstance(d, dict) and d.get("serial"):
-            reasons = [str(x) for x in d.get("riskReasons") or []]
-            if not reasons and d.get("state") not in (None, "optimal"):
-                reasons = [f"state {d['state']}"]
-            out[d["serial"]] = {"slot": d.get("slotId"), "reasons": reasons}
+            out[d["serial"]] = {"slot": d.get("slotId"), "reasons": unifi_reasons(d)}
     return out
 
 
