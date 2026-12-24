@@ -33,7 +33,7 @@ The first sign of trouble on a drive opens an incident. Later signs join it.
 - the kernel reports a failed read or write
 - a long test ends in a read failure
 - md drops the drive
-- UniFi flags the drive
+- UniFi flags the drive: a risk reason, or a state other than "optimal" or "initializing" (a new pool being built)
 
 **The same damage counts once.** A read error on a sector that was already pending adds nothing, whoever triggered the read. The size of an incident is the largest of: the rise in S5, S197 or S198, and the number of distinct failed sectors in the kernel log.
 

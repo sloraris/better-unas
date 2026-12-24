@@ -275,7 +275,7 @@ def assess(cfg, disk, history, attrs, baseline, t, rose=None):
     warn = []                    # UniFi's own verdicts: they stay until UniFi clears them
     if disk.get("riskReasons"):
         warn.append("UniFi risk: " + ", ".join(map(str, disk["riskReasons"])))
-    if disk.get("state") not in (None, "optimal"):
+    if odd_state(disk):
         warn.append(f"UniFi state {disk.get('state')}")
     # `source` and `cause` are the short words screens show (docs/tui-style.md
     # §8, smart-scheduler vocabulary); `why` and `reason` are the long forms
@@ -413,6 +413,12 @@ def blocking_windows(cfg, storage, until, extra=(), whole_night=False):
 
 # --------------------------------------------------------------------------- the gate
 
+def odd_state(disk):
+    """Whether UniFi's state for a drive points to a problem. Drives are
+    "initializing" while a new pool is built: nothing is wrong with them."""
+    return disk.get("state") not in (None, "optimal", "initializing")
+
+
 def pool_problem(storage):
     """Why the pools rule out a test now, or None.
 
@@ -454,7 +460,7 @@ def array_problem(arrays):
 def _flagged(storage, pool):
     """" (UniFi flags Drive 7)", the drives behind an at-risk pool."""
     slots = [str(d.get("slotId")) for d in storage.get("disks") or []
-             if d.get("poolId") == pool["id"] and (d.get("riskReasons") or d.get("state") not in (None, "optimal"))]
+             if d.get("poolId") == pool["id"] and (d.get("riskReasons") or odd_state(d))]
     return f" (UniFi flags Drive {', '.join(slots)})" if slots else ""
 
 

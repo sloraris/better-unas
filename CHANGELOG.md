@@ -2,8 +2,19 @@
 
 ## Unreleased
 
+### health-monitor
+
+- **No false alarms while a new pool is built.** UniFi lists its drives as
+  "initializing" then, and every one was reported as at risk. That state counts
+  as normal now.
+- An alert says UniFi reports a drive as at risk only when UniFi does. Any
+  other unusual state is shown by its own name.
+- An open Watch from an older version that rests on UniFi's word alone closes
+  at the next check if UniFi reports no problem with the drive now.
+
 ### smart-scheduler
 
+- A drive that is "initializing" no longer shows as flagged by UniFi.
 - **Urgent tests start again.** A drive due at once, after a rise in its bad
   sector counts or for its first test, was never started: each run marked it
   due a moment after the time it checked against. It starts at the next hourly

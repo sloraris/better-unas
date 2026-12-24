@@ -22,6 +22,9 @@ failed request in the kernel log, a failed long test, a drive dropped by its
 array, and UniFi's own warning. Reading a sector already known to be bad
 again adds nothing.
 
+UniFi's warning is a risk reason or an unusual state, and the alert says which.
+A drive is "initializing" while a new pool is built, and that raises nothing.
+
 Bad sectors a drive already had at the first check say nothing by themselves,
 but they count toward the 10 once new ones turn up. What a long test finds
 while it runs isn't damage from another day: it reads the whole drive, so it

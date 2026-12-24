@@ -174,7 +174,8 @@ Every action takes the run lock, and with `--dry-run` nothing changes.
   (✓ passed, ✗ failed, ▶ running, ○ planned, ! due now) and interval. Up to
   three markers at the far left say where a drive stands, worst first: `✗`
   its last test failed or its history can't be read, `▲` UniFi flags the
-  drive itself (a risk reason or a state other than optimal), `!` a watched
+  drive itself (a risk reason, or a state other than optimal or
+  initializing), `!` a watched
   SMART count rose with no clean test since, `◇` no extended test has passed
   yet (the next sets the baseline), `–` excluded. With
   the selected drive's serial and where it stands in a panel below. Enter

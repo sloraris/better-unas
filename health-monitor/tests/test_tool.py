@@ -180,6 +180,14 @@ class Readers(unittest.TestCase):
                 mock.patch.object(hm, "storage_drives", lambda: None):
             self.assertEqual(sorted(hm.bay_drives()), ["SER1", "SER2", "SER5"])   # SATA only, no numbers
 
+    def test_what_counts_as_unifi_flagging_a_drive(self):
+        for state, risks, want in (("optimal", [], []), (None, None, []),
+                                   ("initializing", [], []),             # a new pool being built
+                                   ("initializing", ["badSectors"], ["badSectors"]),
+                                   ("atRisk", [], ["at risk"]), ("atRisk", ["badSectors"], ["badSectors"]),
+                                   ("degraded", [], ["state degraded"])):
+            self.assertEqual(hm.unifi_reasons({"state": state, "riskReasons": risks}), want, (state, risks))
+
 
 class Run(unittest.TestCase):
     """cmd_run with the NAS reads, triggers and pings faked."""

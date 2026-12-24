@@ -348,7 +348,47 @@ class Verdicts(unittest.TestCase):
         self.assertIn("Problem: UniFi reports this drive as at risk", msg)
         self.nas.unifi["SER7"] = []
         self.assertEqual(self.nas.sample()[0][1],
-                         "Drive 7: still Watch\nUniFi no longer reports it as at risk.")
+                         "Drive 7: still Watch\nUniFi no longer reports a problem with it.")
+        self.assertEqual(self.nas.sample(), [])
+        self.assertEqual(self.nas.verdict(), "Watch")       # a real warning waits for a test
+
+    def test_unifi_state_by_its_own_name(self):
+        self.nas.unifi["SER7"] = ["state degraded"]
+        (_, msg), = self.nas.sample()
+        self.assertIn('Problem: UniFi lists this drive as "degraded"\n', msg)
+        self.assertNotIn("at risk", msg)
+
+    def old_false_alarm(self):
+        """A Watch as v0.4.3 opened it for a drive in a new pool."""
+        self.nas.unifi["SER7"] = ["x"]
+        self.nas.sample()
+        del self.nas.state["drives"]["SER7"]["incident"]["unifi"]
+
+    def test_old_false_alarm_closes(self):
+        self.old_false_alarm()
+        self.assertEqual(self.nas.sample(unifi=None), [])    # not while UniFi can't be read
+        self.assertEqual(self.nas.sample(), [])              # nor while it still reports a risk
+        self.nas.unifi["SER7"] = []
+        self.assertEqual(self.nas.sample(), [
+            ("resolved", "Drive 7: Clear\nUniFi reports no problem with this drive, and no errors were found.")])
+        self.assertEqual(self.nas.verdict(), "OK")
+        self.nas.set(S197=1)                                 # the first damage, not the second time
+        self.assertEqual(self.nas.sample()[0][0], "warning")
+
+    def test_old_watch_with_damage_stays(self):
+        self.old_false_alarm()
+        self.nas.set(S197=1)
+        self.nas.sample()
+        self.nas.unifi["SER7"] = []
+        self.nas.sample()
+        self.assertEqual(self.nas.verdict(), "Watch")
+
+    def test_old_watch_stays_when_damage_shows_up_with_the_all_clear(self):
+        self.old_false_alarm()
+        self.nas.unifi["SER7"] = []
+        self.nas.set(S197=1)
+        self.nas.sample()
+        self.assertEqual(self.nas.verdict(), "Watch")
 
     def test_context(self):
         job = {"label": "UniFi backup Photos", "kind": "backup", "start": T0, "end": T0 + 9 * H}
