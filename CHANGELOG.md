@@ -12,6 +12,9 @@
 - An open Watch from an older version that rests on UniFi's word alone closes
   at the next check if UniFi reports no problem with the drive now.
 
+- **A stuck long test's alert says how long it has been stuck by now.** Every
+  repeat kept the time from the first one, so it still said 3 hours days later.
+
 ### smart-scheduler
 
 - A drive that is "initializing" no longer shows as flagged by UniFi.

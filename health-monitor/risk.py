@@ -26,8 +26,9 @@ finished. On top of monitor.py's, the readings used here are all optional:
     readings["scheduler"]       True if smart-scheduler is installed and on
 
 Actions are monitor.py's, plus ("info", message, serial), ("reword", key,
-message) for an open alert's text when only the rest of the array changed, and ("log", serial, entry)
-for the drive's timeline.
+message) for an open alert's text when it changed but isn't news (the rest of
+the array, how long a test has been stuck), and ("log", serial, entry) for the
+drive's timeline.
 
 State it keeps, in state["drives"][serial]:
 
@@ -86,6 +87,12 @@ def name_of(serial, drive):
 
 def count(n, one, many=None):
     return f"{n:,} {one if n == 1 else many or one + 's'}"
+
+
+def how_long(d):
+    """A duration in whole hours, or in days from two days on."""
+    hours = int(d.total_seconds() // 3600)
+    return count(hours, "hour") if hours < 48 else count(hours // 24, "day")
 
 
 def day(t):
@@ -550,13 +557,19 @@ def _stall(seen, out):
         ds["progress"] = {"left": p["left"], "since": t.isoformat()}
         return
     stuck = t - _parse(was["since"])
-    if stuck >= max(STALL, dt.timedelta(minutes=3 * (p.get("minutes") or 0) / 10)) and not was.get("warned"):
-        was["warned"] = (f"{seen.name}: long test not progressing\n"
-                         f"Stuck at {p['left']}% left for {count(int(stuck.total_seconds() // 3600), 'hour')}."
-                         + (f"\nActivity: {load(seen.rate)}" if seen.rate is not None else ""))
+    before = was.get("warned")
+    if not before and stuck < max(STALL, dt.timedelta(minutes=3 * (p.get("minutes") or 0) / 10)):
+        return
+    was["warned"] = (f"{seen.name}: long test not progressing\n"
+                     f"Stuck at {p['left']}% left for {how_long(stuck)}."
+                     + (f"\nActivity: {load(seen.rate)}" if seen.rate is not None else ""))
+    if not before:
         _log(out, seen.serial, t, "test", first_lines(was["warned"]), at_the_time(seen))
-    if was.get("warned"):
-        out.append(("raise", key, was["warned"], "warning"))
+    elif was["warned"] != before:
+        # The open alert keeps up, so a repeat says how long it is by then.
+        # Reworded first: a changed text would count as news and be sent.
+        out.append(("reword", key, was["warned"]))
+    out.append(("raise", key, was["warned"], "warning"))
 
 
 def test_text(x):
