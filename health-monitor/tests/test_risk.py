@@ -390,6 +390,17 @@ class Verdicts(unittest.TestCase):
         self.nas.sample()
         self.assertEqual(self.nas.verdict(), "Watch")
 
+    def test_a_stuck_test_says_how_long_by_now(self):
+        nas = self.nas
+        nas.drives["SER7"]["progress"] = {"left": 90, "minutes": 571}
+        nas.sample()
+        for wait, sent, want in ((3 * H, 1, "3 hours"), (H, 0, "4 hours"), (20 * H, 0, "24 hours"),
+                                 (D, 0, "2 days"), (3 * D, 0, "5 days")):
+            self.assertEqual(len(nas.sample(wait)), sent)        # news once, then only kept up to date
+            (text,) = [a[2] for a in nas.out if a[0] == "raise" and a[1] == "stall:SER7"]
+            self.assertIn(f"Stuck at 90% left for {want}.\n", text)
+        self.assertEqual(sum("not progressing" in x for x in nas.logged()), 0)
+
     def test_context(self):
         job = {"label": "UniFi backup Photos", "kind": "backup", "start": T0, "end": T0 + 9 * H}
         note = {"label": "maintenance 12 Dec (copying media)", "kind": "snoozed", "start": T0, "end": T0 + 9 * H}
