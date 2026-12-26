@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.4.4 (2026-12-25)
+
+Urgent tests start again, and two kinds of misleading drive alerts are fixed.
 
 ### health-monitor
 
@@ -11,7 +13,6 @@
   other unusual state is shown by its own name.
 - An open Watch from an older version that rests on UniFi's word alone closes
   at the next check if UniFi reports no problem with the drive now.
-
 - **A stuck long test's alert says how long it has been stuck by now.** Every
   repeat kept the time from the first one, so it still said 3 hours days later.
 
