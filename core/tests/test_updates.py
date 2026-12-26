@@ -16,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -25,6 +26,7 @@ for p in (ROOT, HERE):
 
 from core import install as I       # noqa: E402
 from core import updates as U       # noqa: E402
+from core.tui.lock import run_lock  # noqa: E402
 from fakerelease import FakeGitHub, tool_files  # noqa: E402
 
 T0 = dt.datetime(2026, 11, 22, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=-7)))
@@ -282,6 +284,64 @@ class UpdateTests(Base):
         self.assertEqual([(n, ok) for n, ok, _ in report["tools"]], [("alpha", False)])
         self.assertIn("missing smartctl", report["tools"][0][2])
         self.assertEqual(U.suite_version(self.home), "v0.3.0")
+
+    def test_a_failed_copy_keeps_the_tool_and_is_offered_again(self):
+        self.installed_at("v0.2.0")
+        self.gh.publish("v0.3.0")
+        real = shutil.copy2
+
+        def full_disk(src, dst, **kw):
+            if ".swap" in str(dst) and str(dst).endswith("beta.py"):
+                raise OSError(28, "No space left on device")
+            return real(src, dst, **kw)
+
+        # copytree binds its copy function when shutil loads, so pass it in; for
+        # subfolders it calls itself, with every argument by position.
+        tree = shutil.copytree
+
+        def copytree(src, dst, *args, **kw):
+            return tree(src, dst, *args, **kw) if args else tree(src, dst, copy_function=full_disk, **kw)
+
+        with mock.patch.object(I.shutil, "copytree", copytree):
+            with self.assertRaisesRegex(OSError, "couldn't copy .*beta.py: .*No space left"):
+                self.up.update()
+        beta = os.path.join(self.home, "beta")
+        self.assertEqual(I.installed_tools(self.home), ["alpha", "beta"])
+        self.assertTrue(os.path.exists(os.path.join(beta, "beta.py")))
+        self.assertFalse([e for e in os.listdir(self.home) if e.endswith((".new", ".old", ".swap"))])
+        self.assertEqual(U.suite_version(self.home), "v0.2.0")
+        self.assertTrue(self.up.check(now=T0)["available"])
+        # The next try finishes it.
+        report = self.up.update()
+        self.assertEqual([(n, ok) for n, ok, _ in report["tools"]], [("alpha", True), ("beta", True)])
+        self.assertEqual(U.suite_version(self.home), "v0.3.0")
+
+    def test_update_waits_for_a_running_tool(self):
+        self.installed_at("v0.2.0", tools=("alpha",))
+        self.gh.publish("v0.3.0")
+        alpha = os.path.join(self.home, "alpha")
+        with run_lock(os.path.join(alpha, ".lock")), mock.patch.object(I, "LOCK_WAIT", 0):
+            with self.assertRaisesRegex(I.InstallError, "alpha's scheduled run is still going"):
+                self.up.update()
+            self.assertFalse(os.path.exists(os.path.join(alpha, "new_in_v0.3.0.txt")))
+        self.assertEqual(U.suite_version(self.home), "v0.2.0")
+        self.up.update()
+        self.assertTrue(os.path.exists(os.path.join(alpha, "new_in_v0.3.0.txt")))
+
+    def test_an_entry_can_change_between_file_and_folder(self):
+        def release(extra):
+            return {"alpha": tool_files("alpha", "Alpha", extra)}
+        self.gh.publish("v0.2.0", tools=release({"a": "file", "b/x": "in a folder", "c/old": "1"}))
+        work = self.up.fetch_release("v0.2.0")
+        self.addCleanup(shutil.rmtree, work)
+        I.install_core(work, self.home)
+        I.install_tool(work, self.home, "alpha")
+        self.gh.publish("v0.3.0", tools=release({"a/x": "in a folder", "b": "file", "c/new": "1"}))
+        self.up.update()
+        alpha = os.path.join(self.home, "alpha")
+        self.assertEqual(read(os.path.join(alpha, "a", "x")), "in a folder")
+        self.assertEqual(read(os.path.join(alpha, "b")), "file")
+        self.assertEqual(os.listdir(os.path.join(alpha, "c")), ["new"])
 
     def test_default_link_only_for_the_real_home(self):
         self.assertIsNone(U.Updater(self.home).link)

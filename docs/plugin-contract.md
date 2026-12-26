@@ -691,6 +691,7 @@ imports the TUI and is standard library only.
 | `tool` | `Tool(name, script, required=...)`: the tool folder's paths, state file, run lock, install manifest, triggers, self-healing, the checks a run starts with, and the `install` and `uninstall` steps. |
 | `busy` | The busy registry: when each tool's jobs run, so the others stay clear (below). |
 | `util` | Time, logging to syslog under the tool's name, commands, atomic writes. |
+| `md` | `MD_SCRUBS`: what md calls a finished parity scrub, UniFi's own included. |
 | `drive` | UniFi Drive's local API (`api`, `download`), read-only `psql` and the console owner's id (`owner_id`), for tools that read what Drive knows. Never select a credential column. |
 
 A tool's script finds it from its own folder: the tool sits in
@@ -728,6 +729,10 @@ rewrites triggers only while the folder matches that manifest.
 
 Tools are installed with the suite only: `bootstrap.sh` and every update put
 the core in place first, then each tool, then run each tool's `install.sh`.
+A tool's new files are copied to `.swap/` in the suite folder and swapped in under its run
+lock, `tool.conf` last, so a failed copy leaves the old tool working. An update
+writes the suite's `VERSION` only once every tool's files are in, so one that
+stopped partway is still offered.
 
 **The busy registry** keeps tools' disk-heavy jobs apart. Each tool writes
 its own `busy.json` with `TOOL.publish_busy(windows, now)`, where a window is
