@@ -27,6 +27,8 @@ import calendar as _calendar
 import datetime as dt
 import re
 
+from core.lib.md import MD_SCRUBS
+
 # --------------------------------------------------------------------------- kmsg
 
 Record = tuple  # (seq, message)
@@ -311,6 +313,6 @@ def parity_mismatch(md, seen):
         if not a.get("data") or a.get("sync_action") not in ("idle", None):
             continue
         n = a.get("mismatch_cnt") or 0
-        if n and a.get("last_sync_action") == "check" and seen.get(name) != n:
+        if n and a.get("last_sync_action") in MD_SCRUBS and seen.get(name) != n:
             out.append((name, n))
     return out
