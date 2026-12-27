@@ -30,6 +30,9 @@ python3 core/plugins.py check docs/examples/space-watch
 - **Python 3 standard library only**, as everywhere in better-unas. The core
   runs on the firmware's Python (3.13 today); tools should not need anything
   newer than 3.8 for their tests to run on any machine.
+- **Nothing to install.** A tool uses what the firmware ships and never
+  installs a package. The README's "Nothing to install" rule says when it may
+  ship a program of its own, and with what.
 - **The tool keeps working without the TUI.** The scheduled run and the CLI
   import the core library (`core/lib/`, section 11), never the TUI. The
   plugin module is an extra layer the TUI reads; removing it must not break
@@ -722,8 +725,8 @@ exec python3 "$(dirname "$0")/space_watch.py" install
 
 `install` creates `config` from `config.example`, removes the triggers and
 stops when `ENABLED=no`, writes `manifest.sha256` (every file in the folder
-except `config`, `state.json`, `.lock`, `busy.json`, the `history/` folder
-and caches; updates keep those too), heals the triggers, runs
+except `config`, `state.json`, `.lock`, `busy.json`, the `history/` and
+`data/` folders and caches; updates keep those too), heals the triggers, runs
 the tool's self-check and prints what the tool asks for. Self-healing
 rewrites triggers only while the folder matches that manifest.
 

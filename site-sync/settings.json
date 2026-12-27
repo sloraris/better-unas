@@ -1,0 +1,151 @@
+{
+  "contract": 1,
+  "groups": [
+    {
+      "id": "general",
+      "title": "General",
+      "fields": [
+        {
+          "key": "ENABLED",
+          "type": "bool",
+          "label": "Enabled",
+          "default": "yes",
+          "on_change": "install",
+          "help": "The check every 15 minutes, and answering the other UNAS. Off: saving removes the timer, and the other UNAS is turned away. On: saving puts the timer back."
+        },
+        {
+          "key": "MODE",
+          "type": "choice",
+          "label": "Mode",
+          "choices": ["preview", "sync"],
+          "default": "preview",
+          "essential": true,
+          "help": "preview: compare the folders and show what a sync would do, changing nothing. sync: copy too. Look at a preview before you turn this on."
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "title": "The other UNAS",
+      "help": "Set these on one UNAS only: it starts every sync.",
+      "fields": [
+        {
+          "key": "OTHER_HOST",
+          "type": "text",
+          "label": "Address",
+          "default": "",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9.-]*",
+          "max_length": 253,
+          "help": "The other UNAS's IP address or name, reached over your site-to-site link. After setting it, run: better-unas site-sync connect"
+        },
+        {
+          "key": "OTHER_PORT",
+          "type": "int",
+          "label": "SSH port",
+          "min": 1,
+          "max": 65535,
+          "default": "22",
+          "help": "The SSH port of the other UNAS."
+        }
+      ]
+    },
+    {
+      "id": "folders",
+      "title": "Folders",
+      "help": "Full paths, comma-separated. /here=/there if the path differs there.",
+      "fields": [
+        {
+          "key": "TWO_WAY",
+          "type": "text",
+          "label": "Two-way",
+          "default": "",
+          "pattern": "/[^,=]*(=\\s*/[^,=]*)?(\\s*,\\s*/[^,=]*(=\\s*/[^,=]*)?)*",
+          "max_length": 4000,
+          "help": "Changes on either side go to the other, deletions too. A file changed on both sides is kept twice: the newer one, and the other under a \"conflict\" name."
+        },
+        {
+          "key": "HOME_HERE",
+          "type": "text",
+          "label": "Home is this UNAS",
+          "default": "",
+          "pattern": "/[^,=]*(=\\s*/[^,=]*)?(\\s*,\\s*/[^,=]*(=\\s*/[^,=]*)?)*",
+          "max_length": 4000,
+          "help": "This side's folder is the original and the other side follows it. New files added on the other side are copied here; its changes and deletions aren't."
+        },
+        {
+          "key": "HOME_THERE",
+          "type": "text",
+          "label": "Home is the other UNAS",
+          "default": "",
+          "pattern": "/[^,=]*(=\\s*/[^,=]*)?(\\s*,\\s*/[^,=]*(=\\s*/[^,=]*)?)*",
+          "max_length": 4000,
+          "help": "The same, the other way round: the other side has the original, and new files added here are copied there."
+        },
+        {
+          "key": "SERVE_FOLDERS",
+          "type": "text",
+          "label": "Allow the other UNAS",
+          "default": "",
+          "pattern": "/[^,=]*(\\s*,\\s*/[^,=]*)*",
+          "max_length": 4000,
+          "help": "On the UNAS that only answers: the folders the other one may sync. Its key can't see or change anything outside them."
+        },
+        {
+          "key": "IGNORE",
+          "type": "text",
+          "label": "Skip these names",
+          "default": ".DS_Store, Thumbs.db, ~$*, *.part",
+          "max_length": 1000,
+          "help": "File and folder names that are never synced, comma-separated. * stands for anything."
+        },
+        {
+          "key": "COPY_OWNERS",
+          "type": "bool",
+          "label": "Copy owners",
+          "default": "no",
+          "help": "Give copied files the same owner and group numbers. Only right if each person has the same number on both sides. Off: new files belong to root."
+        }
+      ]
+    },
+    {
+      "id": "when",
+      "title": "When",
+      "help": "Syncs wait for scrubs, UniFi backups, rebuilds and snoozed days.",
+      "fields": [
+        {
+          "key": "TWO_WAY_EVERY",
+          "type": "int",
+          "label": "Two-way every",
+          "unit": "hours",
+          "min": 1,
+          "max": 168,
+          "default": "1",
+          "help": "How often two-way folders are synced. More often means fewer files changed on both sides at once."
+        },
+        {
+          "key": "HOME_WINDOW",
+          "type": "time_window",
+          "label": "Night window",
+          "default": "01:00-07:00",
+          "help": "Local time. Folders with a home side sync once inside it each night. A long copy stops at the end and carries on the next night."
+        }
+      ]
+    },
+    {
+      "id": "safety",
+      "title": "Safety",
+      "fields": [
+        {
+          "key": "MAX_CHANGES",
+          "type": "int",
+          "label": "Ask me above",
+          "unit": "files",
+          "min": 0,
+          "max": 1000000,
+          "default": "50",
+          "help": "A sync that would delete or replace more files than this is held back and you get an alert. Allow it once with: better-unas site-sync approve. New files don't count."
+        }
+      ]
+    }
+  ]
+}

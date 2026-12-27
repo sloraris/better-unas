@@ -41,7 +41,7 @@ ENTRY = "better-unas"
 
 # Files in a tool's folder that are its own data, not code: never in the manifest.
 DATA = ("config", "state.json", ".lock", "manifest.sha256", "tool.conf.uninstalled", busy.FILE)
-DATA_DIRS = ("history",)      # folders of its own data, the same
+DATA_DIRS = ("history", "data")      # folders of its own data, the same
 
 
 class Tool:

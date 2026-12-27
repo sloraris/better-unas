@@ -1,0 +1,9 @@
+# Installed by site-sync. Restored automatically if removed or changed.
+[Unit]
+Description=Sync folders with the other UNAS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 @BASE@/site_sync.py run --source timer
+Nice=10
+IOSchedulingClass=idle

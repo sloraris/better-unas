@@ -1,0 +1,3 @@
+# Installed by site-sync. Backup trigger: restores the systemd timer if it goes missing.
+MAILTO=""
+8,38 * * * * root /usr/bin/python3 @BASE@/site_sync.py run --source cron >/dev/null 2>&1

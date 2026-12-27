@@ -1,0 +1,12 @@
+# Installed by site-sync. Restored automatically if removed or changed.
+[Unit]
+Description=site-sync check every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target
