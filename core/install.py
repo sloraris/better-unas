@@ -8,6 +8,7 @@ the NAS. It holds:
     core/              this code
     .release/          the release the suite was installed from, so a tool
                        can be installed later without a download
+    .swap/             a tool's new files, only while they are copied in
     <tool>/            an installed tool (tool.conf), or an uninstalled one
                        (tool.conf.uninstalled: kept off by updates)
 
@@ -26,16 +27,22 @@ import shutil
 import subprocess
 
 from . import plugins as P
+from .tui.lock import LockBusy, run_lock
 
 DEFAULT_HOME = "/persistent/better-unas"
 LINK = "/usr/local/bin/better-unas"
 ENTRY = "better-unas"
 RELEASE_DIR = ".release"
+# Where a tool's new files wait, on the same filesystem. Not directly in the home:
+# a folder there with a tool.conf counts as a tool.
+SWAP_DIR = ".swap"
 UNINSTALLED = "tool.conf.uninstalled"
 # Always kept when a tool's files are replaced (plus its manifest CONFIG and LOCK).
 KEEP = ("config", "state.json", ".lock", "busy.json", "history", UNINSTALLED)
 # Suite files copied from a release into the home. The entry point is handled apart.
-CORE_ITEMS = ("core", "VERSION", "README.md")
+CORE_ITEMS = ("core", "README.md")
+# How long replacing a tool's files waits for its scheduled run to finish.
+LOCK_WAIT = 60
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -132,7 +139,10 @@ def run_script(folder, script, *args):
 # --------------------------------------------------------------------- tools
 
 def copy_tool(src, home, name):
-    """Replace a tool's files with the release's, keeping its config, state and lock."""
+    """Replace a tool's files with the release's, keeping its config, state and
+    lock. The new files are copied to .swap/ first, so a failed copy (a
+    full disk) leaves the installed tool as it was; swapping them in is renames
+    only, under the tool's run lock."""
     s = os.path.join(src, name)
     if not os.path.isfile(os.path.join(s, "tool.conf")):
         raise InstallError(f"{name} isn't in this release")
@@ -144,34 +154,68 @@ def copy_tool(src, home, name):
         for key in ("CONFIG", "LOCK"):
             if m.get(key) and "/" not in m[key]:
                 keep.add(m[key])
-    os.makedirs(dest, exist_ok=True)
+    work = os.path.join(home, SWAP_DIR)
+    new_dir, old_dir = os.path.join(work, "new"), os.path.join(work, "old")
+    _delete(work)
+    try:
+        os.makedirs(work)
+        _copy_tree(s, new_dir)
+        os.makedirs(old_dir)
+        lock = _manifest(os.path.join(dest, "tool.conf")).get("LOCK") or ".lock"
+        with run_lock(os.path.join(dest, lock), timeout=LOCK_WAIT):
+            _swap(new_dir, dest, old_dir, keep)
+    except LockBusy:
+        raise InstallError(f"{name}'s scheduled run is still going; try again in a few minutes") from None
+    finally:
+        _delete(work)
+    return dest
+
+
+def _swap(new_dir, dest, old_dir, keep):
+    """Move new_dir's entries into dest and what they replace into old_dir.
+    tool.conf goes last: it is what makes the folder an installed tool."""
+    entries = sorted((e for e in os.listdir(new_dir) if e not in keep), key=lambda e: (e == "tool.conf", e))
+    for entry in entries:
+        a, b = os.path.join(new_dir, entry), os.path.join(dest, entry)
+        if os.path.lexists(b) and (_is_dir(a) or _is_dir(b)):
+            os.replace(b, os.path.join(old_dir, entry))
+        os.replace(a, b)
     for entry in os.listdir(dest):
-        if entry in keep:
-            continue
-        p = os.path.join(dest, entry)
-        if os.path.isdir(p) and not os.path.islink(p):
-            shutil.rmtree(p)
-        else:
-            os.remove(p)
-    for entry in os.listdir(s):
-        if entry in keep or entry == "__pycache__":
-            continue
-        a, b = os.path.join(s, entry), os.path.join(dest, entry)
-        if os.path.isdir(a) and not os.path.islink(a):
-            shutil.copytree(a, b, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
-        else:
-            shutil.copy2(a, b, follow_symlinks=False)
+        if entry not in keep and entry not in entries:
+            os.replace(os.path.join(dest, entry), os.path.join(old_dir, entry))
+
+
+def _copy_tree(src, dest):
+    try:
+        shutil.copytree(src, dest, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    except shutil.Error as e:       # lists every file that failed; the first says why
+        path, _, why = e.args[0][0]
+        raise OSError(f"couldn't copy {path}: {why}") from None
+
+
+def _is_dir(path):
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def _delete(path):
+    if _is_dir(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def put_tool(src, home, name):
+    """Copy a tool from the release and clear its uninstalled mark. Its
+    install.sh still has to run. Returns its folder."""
+    dest = copy_tool(src, home, name)
+    _delete(os.path.join(dest, UNINSTALLED))
     return dest
 
 
 def install_tool(src, home, name, run=run_script):
     """Copy a tool from the release and run its install.sh. Clears the
     uninstalled mark. Returns (ok, output)."""
-    dest = copy_tool(src, home, name)
-    mark = os.path.join(dest, UNINSTALLED)
-    if os.path.exists(mark):
-        os.remove(mark)
-    return run(dest, "install.sh")
+    return run(put_tool(src, home, name), "install.sh")
 
 
 def uninstall_tool(home, name, purge=False, run=run_script):
@@ -201,27 +245,26 @@ def _replace(src_path, dest_path):
     """Put a copy of src_path at dest_path, swapping it in at the end."""
     tmp = dest_path + ".new"
     old = dest_path + ".old"
-    for p in (tmp, old):
-        if os.path.isdir(p) and not os.path.islink(p):
-            shutil.rmtree(p)
-        elif os.path.lexists(p):
-            os.remove(p)
-    if os.path.isdir(src_path):
-        shutil.copytree(src_path, tmp, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
-    else:
-        shutil.copy2(src_path, tmp)
+    _delete(tmp)
+    _delete(old)
+    try:
+        if os.path.isdir(src_path):
+            _copy_tree(src_path, tmp)
+        else:
+            shutil.copy2(src_path, tmp)
+    except BaseException:
+        _delete(tmp)        # a half copy would only keep a full disk full
+        raise
     if os.path.lexists(dest_path):
         os.replace(dest_path, old)
     os.replace(tmp, dest_path)
-    if os.path.isdir(old) and not os.path.islink(old):
-        shutil.rmtree(old)
-    elif os.path.lexists(old):
-        os.remove(old)
+    _delete(old)
 
 
-def install_core(src, home):
-    """Copy the suite's own files (core, VERSION, entry point) and keep the
-    whole release as .release/ for installing tools later."""
+def install_core(src, home, version=True):
+    """Copy the suite's own files (core, entry point, VERSION) and keep the
+    whole release as .release/ for installing tools later. An update leaves
+    VERSION (version=False) until the tools' files are in too."""
     if not os.path.isfile(os.path.join(src, "VERSION")):
         raise InstallError("the release has no VERSION file")
     os.makedirs(home, exist_ok=True)
@@ -234,6 +277,13 @@ def install_core(src, home):
         _replace(entry, os.path.join(home, ENTRY))
         os.chmod(os.path.join(home, ENTRY), 0o755)
     keep_release(src, home)
+    if version:
+        put_version(src, home)
+
+
+def put_version(src, home):
+    """Record the release as installed. Until then it is still offered as an update."""
+    _replace(os.path.join(src, "VERSION"), os.path.join(home, "VERSION"))
 
 
 def keep_release(src, home):

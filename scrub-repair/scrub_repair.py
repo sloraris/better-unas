@@ -55,6 +55,7 @@ import detect  # noqa: E402  (lives next to this file)
 import restore  # noqa: E402
 from core.lib import alerts as lib_alerts  # noqa: E402
 from core.lib import busy, drive, holds, util  # noqa: E402
+from core.lib.md import MD_SCRUBS  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
 NAME = "scrub-repair"
@@ -752,7 +753,7 @@ def run_once(cfg, state, alerts, t, dry):
         for name, n in detect.parity_mismatch(md, seen):
             want_scrub(state, "urgent", f"UniFi's parity check of {name} found {n} mismatches")
     for name, a in md.items():
-        if a.get("sync_action") in ("idle", None) and a.get("last_sync_action") == "check":
+        if a.get("sync_action") in ("idle", None) and a.get("last_sync_action") in MD_SCRUBS:
             seen[name] = a.get("mismatch_cnt") or 0
     windows = manage_scrub(cfg, state, alerts, t, dry, md=md)
     check_open_files(cfg, state, alerts)

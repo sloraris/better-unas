@@ -346,7 +346,13 @@ class Scrubs(Volume):
         self.assertEqual(self.state()["scrub"]["job"]["paused"], "UniFi's check of md3 is running")
 
     def test_a_parity_mismatch_starts_one_urgent_scrub(self):
-        self.md = {"md3": {"sync_action": "idle", "last_sync_action": "check", "mismatch_cnt": 16, "data": True}}
+        self.a_parity_mismatch_starts_one_urgent_scrub("check")
+
+    def test_a_mismatch_from_unifis_own_scrub_starts_one_urgent_scrub(self):
+        self.a_parity_mismatch_starts_one_urgent_scrub("repair")
+
+    def a_parity_mismatch_starts_one_urgent_scrub(self, action):
+        self.md = {"md3": {"sync_action": "idle", "last_sync_action": action, "mismatch_cnt": 16, "data": True}}
         self.run_once()
         self.assertEqual(self.state()["scrub"]["job"]["reason"], "UniFi's parity check of md3 found 16 mismatches")
         self.scrub = "Status:           finished\nError summary:    csum=2\n"

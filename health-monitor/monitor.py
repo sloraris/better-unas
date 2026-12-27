@@ -33,6 +33,7 @@ State it keeps:
 import datetime as dt
 
 import risk
+from core.lib.md import MD_SCRUBS
 
 # Raw-count pre-fail limits at install, by attribute (settings).
 PREFAIL_KEYS = {5: "PREFAIL_S5", 187: "PREFAIL_S187", 197: "PREFAIL_S197", 198: "PREFAIL_S198"}
@@ -45,11 +46,6 @@ TEMPERATURE_IDS = (190, 194)
 BTRFS_ERROR = ("corruption_errs",)          # a rise in these is an error, the rest a warning
 BTRFS_WORDS = {"write_io_errs": "write", "read_io_errs": "read", "flush_io_errs": "flush",
                "corruption_errs": "corruption", "generation_errs": "generation"}
-# md's sync_action while it compares every copy: "check" only counts mismatches,
-# "repair" also rewrites them. UniFi's own scrub is a repair (the kernel log
-# calls it "requested-resync"). "resync" and "recover" are md building or
-# rebuilding an array, which say nothing about mismatches.
-MD_SCRUBS = ("check", "repair")
 
 
 def drive_name(serial, r):

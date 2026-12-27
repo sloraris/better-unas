@@ -15,6 +15,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(1, os.path.dirname(os.path.dirname(HERE)))    # the suite home, for core.lib
 import detect  # noqa: E402
 
 TZ = dt.timezone(dt.timedelta(hours=-7))
@@ -165,6 +166,13 @@ class Parity(unittest.TestCase):
               "md4": {"sync_action": "check", "last_sync_action": "check", "mismatch_cnt": 8, "data": True}}
         self.assertEqual(detect.parity_mismatch(md, {}), [("md3", 8)])
         self.assertEqual(detect.parity_mismatch(md, {"md3": 8}), [])
+
+    def test_unifis_scrub_counts_and_a_rebuild_does_not(self):
+        def after(action):
+            return {"md3": {"sync_action": "idle", "last_sync_action": action, "mismatch_cnt": 16, "data": True}}
+        self.assertEqual(detect.parity_mismatch(after("repair"), {}), [("md3", 16)])   # UniFi's own scrub
+        for action in ("resync", "recover", "reshape", "none"):
+            self.assertEqual(detect.parity_mismatch(after(action), {}), [], action)
 
 
 if __name__ == "__main__":

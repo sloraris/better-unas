@@ -24,6 +24,7 @@ def load(name, path):
 
 
 sys.path.insert(0, TOOL)      # monitor.py imports risk.py from beside it
+sys.path.insert(1, os.path.dirname(TOOL))    # the suite home, for core.lib
 M = load("hm_monitor", os.path.join(TOOL, "monitor.py"))
 T0 = dt.datetime(2026, 11, 22, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=-7)))
 CFG = {"WATCH_ATTRIBUTES": [5, 187, 197, 198], "RISE_ERROR_JUMP": 10, "QUIET_DAYS": 7,

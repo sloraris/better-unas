@@ -494,15 +494,14 @@ class Updater:
         old = self.current()
         have = I.installed_tools(self.home)
         offered = I.release_tools(src)
-        I.install_core(src, self.home)
+        I.install_core(src, self.home, version=False)
         src = I.release_source(self.home) or src
-        results, skipped = [], []
-        for name in have:
-            if name in offered:
-                ok, out = I.install_tool(src, self.home, name, run=self.run)
-                results.append((name, ok, out))
-            else:
-                skipped.append(name)
+        skipped = [name for name in have if name not in offered]
+        # Every tool's files first, then the version: if a copy fails, this
+        # update is still offered and the next try finishes it.
+        placed = [(name, I.put_tool(src, self.home, name)) for name in have if name in offered]
+        I.put_version(src, self.home)
+        results = [(name, *self.run(dest, "install.sh")) for name, dest in placed]
         linked = I.restore_link(self.home, self.link) if self.link else False
         return {"from": old, "to": tag or self.current(), "tools": results,
                 "skipped": skipped, "link": linked, "moved": move_shared(self.home)}
