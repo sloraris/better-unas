@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.4.5 (2026-12-27)
+
+A failed update no longer removes a tool, and scrub-repair acts on mismatches
+that UniFi's own scrubs find.
+
+### better-unas
+
+- **A failed update leaves the old tool working.** An update deleted a tool's
+  files before copying the new ones, so a full disk could leave it with none.
+  The new files are copied first now, then swapped in.
+- An update that stopped partway is still offered. The new version was recorded
+  before the tools were copied, so the next try said everything was up to date.
+- An update waits up to a minute for a tool's scheduled run to finish. If the
+  run is still going, the update stops and says to try again.
+- The update to this version still runs the old updater. The first one
+  protected this way is the one after it.
+
+### scrub-repair
+
+- **Mismatches from UniFi's own scrubs count.** Only a check's did, and UniFi's
+  scrub is a repair. If UniFi's last scrub left mismatches on a data array, one
+  urgent read-only scrub starts at the next run.
+
 ## v0.4.4 (2026-12-25)
 
 Urgent tests start again, and two kinds of misleading drive alerts are fixed.
