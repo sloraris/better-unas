@@ -1,9 +1,9 @@
 """The other end: what a UNAS does when the one that starts the syncs calls.
 
 The key site-sync makes can do nothing on this UNAS but ask for one of the
-requests below. authorized_keys ties it to `site_sync.py serve`, and sshd
-passes what the caller wanted in SSH_ORIGINAL_COMMAND, which is compared with
-three fixed strings and never run.
+requests below. Its line in authorized_keys (access.py) ties it to
+`site_sync.py serve`, and sshd passes what the caller wanted in
+SSH_ORIGINAL_COMMAND, which is compared with three fixed strings and never run.
 
     site-sync-probe   which folders are allowed and there, and the versions
     site-sync-count   how many files some paths in an allowed folder hold

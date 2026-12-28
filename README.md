@@ -219,6 +219,8 @@ Every tool follows these, so they behave alike:
   timer and a cron line in `/etc`), restored from templates in its folder if
   they go missing. The run also restores the suite's `better-unas` command
   link if it's missing, but leaves a link or file that isn't better-unas's.
+  site-sync also keeps one line in root's `authorized_keys`, on the UNAS that
+  answers.
 - **It repairs only what it owns.** It checks its own files against a manifest
   before self-healing, and reports anything it doesn't own instead of fixing it.
 - **Off switches are respected.** `ENABLED=no`, uninstalling, or removing

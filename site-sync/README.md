@@ -63,8 +63,14 @@ counts.
 
 site-sync is installed on both. One UNAS **starts** every sync: it has the
 folder settings and the SSH key. The other only **answers**: it has
-`SERVE_FOLDERS`, and one line in `/root/.ssh/authorized_keys` that ties the
-key to site-sync.
+`SERVE_FOLDERS` and `SERVE_KEY`, the first one's public key.
+
+site-sync keeps that key on one line of its own in
+`/root/.ssh/authorized_keys`, tied to site-sync. The line heals like the
+timer: if a firmware update or an edit removes or changes it, the next check
+puts it back. Every other line in the file is left as it is. To turn the other
+UNAS away, clear `SERVE_KEY`; turning the tool off or uninstalling it takes the
+line out too.
 
 With that line, the key can't open a shell or run a command. It can ask which
 folders are there, count files in them, and sync them. Syncing runs in a
@@ -83,9 +89,9 @@ folder ships as one self-contained file. Nothing is installed.
 3. On the one that starts: set the **Address** and the folders. Leave **Mode**
    on `preview`. If a folder's path isn't the same on both, write
    `/path/here=/path/there`.
-4. On the one that starts, run `better-unas site-sync connect`. It prints one
-   line. Add it to `/root/.ssh/authorized_keys` on the other, and run
-   `connect` again. It shows the other side's host key so you can compare it.
+4. On the one that starts, run `better-unas site-sync connect`. It prints its
+   key. Set **The other UNAS's key** to that on the other, and run `connect`
+   again. It shows the other side's host key so you can compare it.
 5. Run `better-unas site-sync sync`. In preview mode this only compares. Look
    at the counts, and at `better-unas site-sync show FOLDER`.
 6. Turn **Mode** to `sync`.
@@ -104,6 +110,9 @@ other, and go through the steps with only those, as
 - delete one and sync: it's gone on both
 - change the same file on both and sync twice: both versions are on both
 - set `MAX_CHANGES=0`, delete a file and sync: it's held back until you approve
+- set `SPEED_LIMIT=20`, add a file of 100 MB and sync: it takes about 40 seconds
+- on the one that answers, delete the `site-sync` line from
+  `/root/.ssh/authorized_keys`: it's back within 15 minutes
 
 Then make an empty share for testing in UniFi Drive on each side, sync that,
 and open the copied files from a computer as a normal user, once with
@@ -136,8 +145,11 @@ Two-way folders sync every `TWO_WAY_EVERY` hours, the others once a night in
 `HOME_WINDOW`. One folder syncs at a time, for at most 12 hours. Syncs wait
 for jobs that need the drives to themselves (scrubs, UniFi backups, rebuilds)
 and for snoozed days, but not for a routine SMART test, which lasts most of a
-day. There is no speed limit setting; the night window is the way to keep a
-big first copy off your connection during the day.
+day.
+
+`SPEED_LIMIT` caps site-sync's traffic, in megabits a second for each
+direction. Set it on the UNAS that starts; it covers both ways. 0, the
+default, is no limit.
 
 To stop syncing a folder, take it out of the settings. Both sides keep their
 files. Turning the tool off on the side that answers turns the other away.
@@ -147,11 +159,9 @@ files. Turning the tool off on the side that answers turns the other away.
 | What | Where |
 |---|---|
 | Timer | `site-sync.timer` every 15 minutes, plus a cron line as backup; both restored by each run if removed or changed |
+| The other UNAS's key | On the UNAS that answers: one line in `/root/.ssh/authorized_keys`, restored the same way, and removed with `SERVE_KEY`, `ENABLED=no` or an uninstall |
 | Its folder | `config`, `state.json`, `busy.json`, and `data/`: the SSH key, Unison's records of the last sync and the last lists of changes. Only root can read `data/` |
 | Your folders | Only those in the settings, and only with `MODE=sync` |
-
-It never edits `/root/.ssh/authorized_keys`. When you uninstall it, delete
-the `site-sync` line there yourself.
 
 ## Not yet checked on hardware
 
@@ -159,7 +169,8 @@ the `site-sync` line there yourself.
   kind of processor.
 - That the UNAS kernel allows the private view (`unshare`, `mount`) the
   answering side uses.
-- That `/root/.ssh/authorized_keys` survives a firmware update.
+- That the UNAS's SSH server reads `/root/.ssh/authorized_keys`, and that the
+  line comes back after a firmware update.
 - Which owner, permissions and access lists UniFi Drive needs on a file
   before people can open it, and so whether `COPY_OWNERS` is right for shares.
 - How long comparing a large share takes, and how much memory.

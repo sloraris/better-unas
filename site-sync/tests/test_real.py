@@ -73,6 +73,7 @@ class RealSync(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
+        self.key = ""
         self.configure()
         for box in (self.a, self.b):
             self.python(box, "import site_sync; site_sync.TOOL.write_manifest()")
@@ -83,7 +84,7 @@ class RealSync(unittest.TestCase):
                 "TWO_WAY": f"{self.a}/drive={self.b}/drive", "HOME_HERE": f"{self.a}/movies={self.b}/movies"}
         base.update(extra)
         write(f"{self.a}/suite/site-sync/config", "".join(f"{k}={v}\n" for k, v in base.items()))
-        write(f"{self.b}/suite/site-sync/config", f"SERVE_FOLDERS={self.b}/drive, {self.b}/movies\n")
+        write(f"{self.b}/suite/site-sync/config", f"SERVE_FOLDERS={self.b}/drive, {self.b}/movies\nSERVE_KEY={self.key}\n")
 
     def python(self, box, code):
         subprocess.run([sys.executable, "-c", code], cwd=f"{box}/suite/site-sync", check=True)
@@ -105,9 +106,10 @@ class RealSync(unittest.TestCase):
         self.addCleanup(p.terminate)
         time.sleep(0.5)
         first = self.tool("connect")
-        line = next(x for x in first.stdout.splitlines() if x.startswith("command="))
-        # The suites aren't in /persistent here; the line names the other box's copy.
-        write(f"{d}/keys", line.replace(self.a, self.b) + "\n")
+        self.key = next(x for x in first.stdout.splitlines() if x.startswith("ssh-ed25519"))
+        self.configure()
+        # Only the key line, into this sshd's own file: no triggers on this machine.
+        self.python(self.b, f"import site_sync as s; s.TOOL.keys_file = {d + '/keys'!r}; s.TOOL.heal_key(s.TOOL.key(), False)")
         self.assertEqual(self.tool("connect").returncode, 0, first.stdout)
 
     def ssh(self, *command):
@@ -276,6 +278,21 @@ s.main()
         os.makedirs(f"{self.b}/drive")
         self.assertIn("one side is empty", self.sync(1, f"{self.a}/drive"))
         self.assertEqual(tree(f"{self.a}/drive"), ["one.txt", "two.txt"])
+
+    def test_the_speed_limit(self):
+        """8 MB at 16 Mbps takes 4 seconds, whichever way it goes."""
+        self.configure(SPEED_LIMIT=16)
+        for box in (self.a, self.b):
+            name = f"from-{os.path.basename(box)}"
+            with open(f"{box}/drive/{name}", "wb") as f:
+                f.write(os.urandom(8_000_000))
+            began = time.monotonic()
+            self.sync(0, f"{self.a}/drive")
+            self.assertGreater(time.monotonic() - began, 3.5)
+            self.assertEqual(subprocess.call(["cmp", f"{self.a}/drive/{name}", f"{self.b}/drive/{name}"]), 0)
+        self.configure(SPEED_LIMIT=16, OTHER_PORT=1)
+        self.sync(1, f"{self.a}/drive")
+        self.assertIn("refused the connection", self.state("drive")["why"])
 
     def test_the_key_does_nothing_else(self):
         for command in (("id",), (), ("site-sync-serve", "-version"), ("site-sync-probe; id",),

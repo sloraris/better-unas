@@ -12,10 +12,13 @@ the real one, happens at all.
 
 import os
 import re
+import shlex
 import subprocess
+import sys
 from collections import namedtuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RELAY = os.path.join(HERE, "relay.py")
 PROGRAM = os.path.join(HERE, "bin", "unison-arm64")
 SUMS = os.path.join(HERE, "bin", "SHA256SUMS")
 # The command Unison asks the other UNAS to run. There it is a request to
@@ -51,28 +54,38 @@ def environment(data, side):
             "UNISON": data, "UNISONLOCALHOSTNAME": f"site-sync-{side}"}
 
 
-def ssh_options(ssh_dir, port, trust_new=False):
+def ssh_options(ssh_dir, host, port, mbps=0, trust_new=False):
     """The ssh options, as a list. Nothing is read from root's own ssh setup.
     An unknown or changed host key is refused, except by `connect` the first
-    time."""
-    return ["-F", "/dev/null", "-p", str(port), "-i", os.path.join(ssh_dir, "id_ed25519"),
+    time. With a speed limit (megabits a second), relay.py makes the connection."""
+    options = ["-F", "/dev/null", "-p", str(port), "-i", os.path.join(ssh_dir, "id_ed25519"),
             "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
             "-o", f"StrictHostKeyChecking={'accept-new' if trust_new else 'yes'}",
             "-o", f"UserKnownHostsFile={os.path.join(ssh_dir, 'known_hosts')}",
             "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=6"]
+    if mbps:
+        relay = shlex.join([sys.executable, "-I", RELAY, str(mbps * 125000), host, str(port)])
+        options += ["-o", "ProxyCommand=" + relay.replace("%", "%%")]
+    return options
 
 
 def remote_root(host, there):
     return f"ssh://root@{host}/{there}"
 
 
-def arguments(pair, host, port, ssh_dir, ignore, owners, preview):
-    """Unison's command line for one pair. The first root is always this UNAS."""
+def join_words(words):
+    """Words as one setting for Unison, which splits it at spaces again."""
+    return " ".join(re.sub(r"([\\ ])", r"\\\1", w) for w in words)
+
+
+def arguments(pair, host, ssh, ignore, owners, preview):
+    """Unison's command line for one pair; `ssh` is ssh_options(). The first
+    root is always this UNAS."""
     here, there = pair.here, remote_root(host, pair.there)
     args = [here, there, "-ui", "text", "-batch", "-auto", "-terse", "-color", "false", "-log=false",
             "-contactquietly", "-times", "-perms", "-1", "-fastcheck", "true",
             "-ignorelocks",             # the run lock and serve.lock already keep syncs apart
-            "-servercmd", SERVE_WORD, "-sshargs", " ".join(ssh_options(ssh_dir, port))]
+            "-servercmd", SERVE_WORD, "-sshargs", join_words(ssh)]
     for name in ignore:
         args += ["-ignore", f"Name {name}"]
     if owners:

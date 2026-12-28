@@ -34,7 +34,8 @@ def load(name, path):
 
 ss = load("ss_tool", os.path.join(TOOL, "site_sync.py"))
 P = load("core_plugins_for_ss", os.path.join(ROOT, "core", "plugins.py"))   # tests only
-folders, program, serve, busy = ss.folders, ss.program, ss.serve, ss.busy
+folders, program, serve, busy, access = ss.folders, ss.program, ss.serve, ss.busy, ss.access
+relay = load("ss_relay", os.path.join(TOOL, "relay.py"))
 Pair = folders.Pair
 from core.lib.alerts import Alerts  # noqa: E402  (site_sync.py put the suite home on sys.path)
 
@@ -146,7 +147,8 @@ class Reading(unittest.TestCase):
 
     def test_arguments(self):
         def args(rule, preview, owners=False):
-            return " ".join(program.arguments(Pair(rule, "/v/m", "/w/m"), "nas", 22, "/k", ["*.part"], owners, preview))
+            return " ".join(program.arguments(Pair(rule, "/v/m", "/w/m"), "nas", program.ssh_options("/k", "nas", 22),
+                                              ["*.part"], owners, preview))
         there = "ssh://root@nas//w/m"
         for rule in ("two-way", "home-here", "home-there"):
             text = args(rule, True)
@@ -162,6 +164,14 @@ class Reading(unittest.TestCase):
         self.assertNotIn("-owner", args("two-way", False))
         self.assertIn("-owner -group -numericids", args("two-way", False, True))
         self.assertNotIn("confirmbigdel", args("two-way", False))       # the empty-side check stays on
+
+    def test_the_speed_limit(self):
+        self.assertNotIn("ProxyCommand", " ".join(program.ssh_options("/k", "nas", 22)))
+        with mock.patch.object(program, "RELAY", "/a b%/relay.py"):
+            options = program.ssh_options("/k", "nas", 2222, 80)
+        self.assertEqual(options[-1], f"ProxyCommand={sys.executable} -I '/a b%%/relay.py' 10000000 nas 2222")
+        self.assertIn(r"-o ProxyCommand=" + sys.executable.replace(" ", r"\ ") + r"\ -I\ '/a\ b%%",
+                      program.join_words(options))
 
     def test_time_limit(self):
         ticks = []
@@ -215,6 +225,65 @@ class Answering(unittest.TestCase):
         ex.assert_not_called()
 
 
+class Relay(unittest.TestCase):
+    def carry(self, size, rate, read_takes=0.0):
+        """Seconds it takes to carry `size` bytes, on a clock of its own."""
+        now, left, sizes = [0.0], [size], []
+
+        def read(n):
+            now[0] += read_takes
+            n = min(n, left[0])
+            left[0] -= n
+            return b"x" * n
+
+        relay.carry(read, lambda data: sizes.append(len(data)), rate, lambda: now[0],
+                    lambda s: now.__setitem__(0, now[0] + s))
+        self.assertEqual(sum(sizes), size)
+        return now[0]
+
+    def test_it_keeps_to_the_limit(self):
+        for rate in (125000, 10000000, 1250000000):
+            self.assertAlmostEqual(self.carry(rate * 5, rate), 5, delta=0.2)
+
+    def test_time_lost_is_not_made_up_for(self):
+        # reading is slower than the limit: nothing is held back, and no burst builds up
+        self.assertAlmostEqual(self.carry(65536 * 10, 10000000, read_takes=1), 11, delta=0.2)
+
+
+BASE = "/persistent/better-unas/site-sync"
+KEY = "ssh-ed25519 " + "A" * 68
+LINE = f'command="/usr/bin/python3 {BASE}/site_sync.py serve",restrict {KEY} site-sync'
+THEIRS = b"# mine\nssh-rsa AAAA me@laptop\n\xff odd\r\nssh-ed25519 " + b"C" * 68 + b" no newline"
+
+
+class Access(unittest.TestCase):
+    def test_the_line_comes_and_goes_and_the_rest_stays(self):
+        with_line = access.fixed(THEIRS, BASE, KEY)
+        self.assertEqual(with_line, THEIRS + b"\n" + LINE.encode() + b"\n")
+        self.assertEqual(access.fixed(with_line, BASE, KEY), with_line)
+        self.assertEqual(access.fixed(with_line, BASE, ""), THEIRS + b"\n")
+        self.assertEqual(access.fixed(THEIRS, BASE, ""), THEIRS)
+        self.assertEqual(access.fixed(b"", BASE, KEY), LINE.encode() + b"\n")
+
+    def test_a_new_or_changed_key_replaces_the_line(self):
+        old = access.fixed(THEIRS, BASE, KEY.replace("A", "B"))
+        weaker = LINE.replace(",restrict", "").encode() + b"\n"
+        for text in (old, old + LINE.encode(), weaker + old):
+            got = access.fixed(text, BASE, KEY)
+            self.assertEqual(access.ours(got, BASE), [LINE])
+            self.assertTrue(got.startswith(THEIRS))
+
+    def test_the_key_without_its_limits_is_noticed(self):
+        self.assertFalse(access.loose(access.fixed(THEIRS, BASE, KEY), BASE, KEY))
+        self.assertFalse(access.loose(f"#{KEY}\n".encode(), BASE, KEY))
+        self.assertTrue(access.loose(f"{KEY} x\n{LINE}\n".encode(), BASE, KEY))
+
+    def test_only_a_key_counts(self):
+        self.assertEqual(access.key_part(KEY + " someone@somewhere"), KEY)
+        for text in ("", "ssh-rsa AAAA", 'command="sh" ' + KEY, KEY[:-1]):
+            self.assertEqual(access.key_part(text), "")
+
+
 class Fake(unittest.TestCase):
     """A run with Unison and the other UNAS faked: `previews` and `syncs` are
     what Unison says, `other` what the other side's probe answers."""
@@ -228,7 +297,8 @@ class Fake(unittest.TestCase):
         self.preview, self.real, self.counts = (0, "", False), (0, "", False), None
         self.other = {"program": "2.53.8", "suite": "v9", "starts": False,
                       "folders": {self.drive: "ok", self.movies: "ok"}, "owners": {}}
-        for name, value in (("base", self.dir), ("state_file", os.path.join(self.dir, "state.json")),
+        self.keys = os.path.join(self.dir, "ssh", "authorized_keys")
+        for name, value in (("base", self.dir), ("keys_file", self.keys), ("state_file", os.path.join(self.dir, "state.json")),
                             ("verify_manifest", lambda: []), ("heal", lambda dry: []), ("trigger_problems", lambda: []),
                             ("ping", self.pings.append), ("which", lambda x: "/usr/bin/" + x),
                             ("others_busy", lambda t: list(self.others)),
@@ -424,6 +494,73 @@ class Run(Fake):
         self.assertEqual((ss.load_state()["pairs"], self.alerts()), ({}, {}))
 
 
+class KeyLine(Fake):
+    """The answering side's key line, healed and removed with the triggers."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("config_file", os.path.join(self.dir, "config")), ("etc", self.dir),
+                            ("template_dir", os.path.join(self.dir, "triggers")), ("sh", lambda *a: (0, "enabled"))):
+            self.patch(ss.TOOL, name, value)
+        for name in ("heal", "trigger_problems"):               # the real ones again
+            self.patch(ss.TOOL, name, getattr(ss.SiteSync, name).__get__(ss.TOOL))
+        self.line = LINE.replace(BASE, self.dir)
+
+    def lines(self):
+        return access.read(self.keys).decode().splitlines()
+
+    def test_heals_like_the_triggers(self):
+        self.config(SERVE_KEY=KEY + " from there", OTHER_HOST="")
+        self.assertIn("restored the other UNAS's key line", ss.TOOL.heal(True)[-1])
+        self.assertFalse(os.path.exists(self.keys))
+        ss.TOOL.heal(False)
+        self.assertEqual(self.lines(), [self.line])
+        self.assertEqual((os.stat(self.keys).st_mode & 0o777, os.stat(os.path.dirname(self.keys)).st_mode & 0o777),
+                         (0o600, 0o700))
+        self.assertEqual(ss.TOOL.heal_key(ss.TOOL.key(), False), [])
+        # a firmware update puts back a file of its own: it keeps its line and its mode
+        with open(self.keys, "w") as f:
+            f.write("ssh-rsa AAAA me")
+        os.chmod(self.keys, 0o640)
+        self.assertIn("missing or changed", ss.TOOL.key_problems()[0])
+        self.do()
+        self.assertEqual(self.lines(), ["ssh-rsa AAAA me", self.line])
+        self.assertEqual(os.stat(self.keys).st_mode & 0o777, 0o640)
+        self.assertEqual(os.listdir(os.path.dirname(self.keys)), ["authorized_keys"])
+
+    def test_goes_when_the_key_does(self):
+        for change in ({}, {"SERVE_KEY": KEY, "ENABLED": "no"}):
+            self.config(SERVE_KEY=KEY)
+            ss.TOOL.heal(False)
+            self.assertEqual(self.lines(), [self.line])
+            self.config(**change)
+            self.do()
+            self.assertEqual(self.lines(), [])
+
+    def test_goes_at_uninstall(self):
+        self.config(SERVE_KEY=KEY)
+        ss.TOOL.heal(False)
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(ss.os, "geteuid", lambda: 0):
+            ss.cmd_uninstall(argparse.Namespace(purge=False))
+        self.assertEqual(self.lines(), [])
+        self.assertIn("Removed the other UNAS's key line", out.getvalue())
+
+    def test_a_file_that_cannot_be_read_is_left_alone(self):
+        self.config(SERVE_KEY=KEY)
+        os.makedirs(self.keys)
+        self.assertEqual(ss.TOOL.heal_key(KEY, False), [])
+        self.assertIn("can't be read", ss.TOOL.key_problems()[0])
+
+    def test_a_line_without_the_limits_is_reported(self):
+        self.config(SERVE_KEY=KEY)
+        os.makedirs(os.path.dirname(self.keys))
+        with open(self.keys, "w") as f:
+            f.write(KEY + "\n")
+        ss.TOOL.heal(False)
+        self.assertEqual(self.lines(), [KEY, self.line])
+        self.assertIn("without site-sync's limits", ss.TOOL.key_problems()[0])
+
+
 class Plugin(Fake):
     def setUp(self):
         super().setUp()
@@ -445,6 +582,8 @@ class Plugin(Fake):
         self.config(TWO_WAY=", ".join(f"/v/f{i}" for i in range(9)))
         self.assertEqual(len(card()["items"]), 6)
         self.config(SERVE_FOLDERS="/v/a, /v/b")
+        self.assertEqual(card()["headline"], "No key for the other UNAS yet")
+        self.config(SERVE_FOLDERS="/v/a, /v/b", SERVE_KEY=KEY)
         self.assertEqual(card()["headline"], "Answers the other UNAS for 2 folders")
         self.config()
         self.assertEqual(card()["headline"], "No folders set up yet")

@@ -70,6 +70,8 @@ def summary(ctx):
     level = _level(list(A.open_alerts(state).values()))
     if not pairs:
         n = len(served)
+        if n and not cfg["SERVE_KEY"]:
+            return {"state": level, "items": [], "headline": "No key for the other UNAS yet"}
         return {"state": level, "items": [], "headline":
                 f"Answers the other UNAS for {n} folder{'s' if n != 1 else ''}" if n else "No folders set up yet"}
     recs = state.get("pairs") or {}

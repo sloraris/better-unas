@@ -46,6 +46,16 @@
           "max": 65535,
           "default": "22",
           "help": "The SSH port of the other UNAS."
+        },
+        {
+          "key": "SPEED_LIMIT",
+          "type": "int",
+          "label": "Speed limit",
+          "unit": "Mbps",
+          "min": 0,
+          "max": 10000,
+          "default": "0",
+          "help": "The most site-sync may send to the other UNAS, and the most it may get from it at the same time. 0: no limit."
         }
       ]
     },
@@ -82,15 +92,6 @@
           "help": "The same, the other way round: the other side has the original, and new files added here are copied there."
         },
         {
-          "key": "SERVE_FOLDERS",
-          "type": "text",
-          "label": "Allow the other UNAS",
-          "default": "",
-          "pattern": "/[^,=]*(\\s*,\\s*/[^,=]*)*",
-          "max_length": 4000,
-          "help": "On the UNAS that only answers: the folders the other one may sync. Its key can't see or change anything outside them."
-        },
-        {
           "key": "IGNORE",
           "type": "text",
           "label": "Skip these names",
@@ -104,6 +105,32 @@
           "label": "Copy owners",
           "default": "no",
           "help": "Give copied files the same owner and group numbers. Only right if each person has the same number on both sides. Off: new files belong to root."
+        }
+      ]
+    },
+    {
+      "id": "answer",
+      "title": "Answering",
+      "help": "Set these on the UNAS that only answers.",
+      "fields": [
+        {
+          "key": "SERVE_FOLDERS",
+          "type": "text",
+          "label": "Allow the other UNAS",
+          "default": "",
+          "pattern": "/[^,=]*(\\s*,\\s*/[^,=]*)*",
+          "max_length": 4000,
+          "help": "The folders the other one may sync. Its key can't see or change anything outside them."
+        },
+        {
+          "key": "SERVE_KEY",
+          "type": "text",
+          "label": "The other UNAS's key",
+          "default": "",
+          "pattern": "ssh-ed25519 [A-Za-z0-9+/]{68}( .*)?",
+          "max_length": 300,
+          "on_change": "install",
+          "help": "Printed by: better-unas site-sync connect, on the one that starts. It's kept in root's authorized_keys, limited to site-sync's requests. Empty: the other UNAS can't connect."
         }
       ]
     },

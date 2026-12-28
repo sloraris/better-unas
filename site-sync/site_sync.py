@@ -23,7 +23,7 @@ Usage:
   site_sync.py sync [FOLDER]   sync now, due or not (every folder without a name)
   site_sync.py show FOLDER     the paths in the last list of changes
   site_sync.py approve FOLDER  let a sync that was held back go ahead once
-  site_sync.py heal            restore the timer and cron line from the copies here
+  site_sync.py heal            restore the timer, the cron line and the other UNAS's key line
   site_sync.py install         what install.sh runs
   site_sync.py uninstall [--purge]
   site_sync.py serve           answer the other UNAS (its SSH key runs this)
@@ -46,7 +46,8 @@ import syslog
 BASE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, BASE)
 sys.path.insert(1, os.path.dirname(BASE))   # the suite home, for core.lib
-import folders  # noqa: E402  (lives next to this file)
+import access  # noqa: E402  (lives next to this file)
+import folders  # noqa: E402
 import program  # noqa: E402
 import serve  # noqa: E402
 from core.lib import alerts as lib_alerts  # noqa: E402
@@ -54,7 +55,60 @@ from core.lib import busy, util  # noqa: E402
 from core.lib.tool import Tool  # noqa: E402
 
 NAME = "site-sync"
-TOOL = Tool(NAME, __file__, required=("ssh", "ssh-keygen", "unshare", "mount", "systemctl"))
+
+
+class SiteSync(Tool):
+    """A tool that also keeps the other UNAS's key line (access.py) the way
+    it keeps its triggers: put back when missing or changed, taken out when the
+    key leaves the settings, the tool is turned off or it's uninstalled."""
+
+    keys_file = access.FILE
+
+    def key(self):
+        """The key the settings let in, or ""."""
+        cfg = self.config()
+        return access.key_part(cfg["SERVE_KEY"]) if cfg["ENABLED"] else ""
+
+    def heal_key(self, key, dry):
+        """What was done about the line: [] when it was right, or can't be
+        changed (trigger_problems then says so)."""
+        try:
+            have = access.read(self.keys_file)
+            want = access.fixed(have, self.base, key)
+            if want == have:
+                return []
+            if not dry:
+                access.write(self.keys_file, want)
+        except OSError:
+            return []
+        what = "removed" if not key else "rewrote" if access.ours(have, self.base) else "restored"
+        return [f"{what} the other UNAS's key line in {self.keys_file}"]
+
+    def key_problems(self):
+        key = self.key()
+        try:
+            text = access.read(self.keys_file)
+        except OSError as e:
+            return [f"{self.keys_file} can't be read ({e.strerror})"] if key else []
+        out = []
+        if access.fixed(text, self.base, key) != text:
+            out.append(f"the other UNAS's key line in {self.keys_file} is " + ("missing or changed" if key else "still there"))
+        if key and access.loose(text, self.base, key):
+            out.append(f"{self.keys_file} has the other UNAS's key on another line too, without site-sync's limits; "
+                       "delete that line")
+        return out
+
+    def heal(self, dry):
+        return super().heal(dry) + self.heal_key(self.key(), dry)
+
+    def trigger_problems(self):
+        return super().trigger_problems() + self.key_problems()
+
+    def remove_triggers(self, dry):
+        return super().remove_triggers(dry) + ([self.keys_file + " (its line)"] if self.heal_key("", dry) else [])
+
+
+TOOL = SiteSync(NAME, __file__, required=("ssh", "ssh-keygen", "unshare", "mount", "systemctl"))
 CONFIG_FILE = TOOL.config_file
 
 LIMIT = dt.timedelta(hours=12)       # the longest one folder's sync may take
@@ -115,10 +169,13 @@ def program_version():
 
 # --------------------------------------------------------------------------- the other UNAS
 
+def ssh_options(cfg, trust_new=False):
+    return program.ssh_options(data_dir("ssh"), cfg["OTHER_HOST"], cfg["OTHER_PORT"], cfg["SPEED_LIMIT"], trust_new)
+
+
 def ssh(cfg, word, ask=None, trust_new=False, timeout=60):
     """One request to the other UNAS (serve.py). Returns its answer."""
-    cmd = (["ssh"] + program.ssh_options(data_dir("ssh"), cfg["OTHER_PORT"], trust_new)
-           + [f"root@{cfg['OTHER_HOST']}", word])
+    cmd = ["ssh"] + ssh_options(cfg, trust_new) + [f"root@{cfg['OTHER_HOST']}", word]
     try:
         p = subprocess.run(cmd, input=json.dumps(ask or {}).encode(), capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -133,7 +190,7 @@ def ssh(cfg, word, ask=None, trust_new=False, timeout=60):
     except ValueError:
         answer = None
     if not isinstance(answer, dict):
-        raise NotReady("the other UNAS didn't answer as site-sync; its key line may be missing the command")
+        raise NotReady("the other UNAS didn't answer as site-sync")
     return answer
 
 
@@ -170,8 +227,7 @@ def ignored(cfg):
 
 
 def unison(cfg, alerts, pair, preview, limit, dry=False):
-    args = program.arguments(pair, cfg["OTHER_HOST"], cfg["OTHER_PORT"], data_dir("ssh"), ignored(cfg),
-                             cfg["COPY_OWNERS"], preview)
+    args = program.arguments(pair, cfg["OTHER_HOST"], ssh_options(cfg), ignored(cfg), cfg["COPY_OWNERS"], preview)
     # A long copy holds up the next checks, so the outside monitor hears from here.
     return program.run(args, program.environment(data_dir("archive"), "starter"), limit.total_seconds(),
                        tick=lambda: TOOL.heartbeat(cfg, alerts, dry))
@@ -485,9 +541,11 @@ def cmd_status(cfg, args):
         print("Folders      none to sync from this UNAS")
     else:
         print(f"Mode         {cfg['MODE']}" + (" (nothing is copied)" if cfg["MODE"] == "preview" else ""))
-        print(f"Other UNAS   {cfg['OTHER_HOST'] or 'not set'}")
+        print(f"Other UNAS   {cfg['OTHER_HOST'] or 'not set'}"
+              + (f", at most {cfg['SPEED_LIMIT']} Mbps each way" if cfg["SPEED_LIMIT"] else ""))
     if served(cfg):
-        print(f"Allows       {', '.join(folders.label(f) for f in served(cfg))}")
+        print(f"Allows       {', '.join(folders.label(f) for f in served(cfg))}"
+              + ("" if cfg["SERVE_KEY"] else " (no key for the other UNAS yet)"))
     if state.get("waiting"):
         print(f"Waiting for  {state['waiting']}")
     for p in pairs:
@@ -516,7 +574,7 @@ def cmd_check(cfg, args):
     own = TOOL.verify_manifest()
     line(not own, "own files", "; ".join(own))
     trig = trigger_problems()
-    line(not trig, "timer and cron triggers", "; ".join(trig))
+    line(not trig, "timer, cron and key line", "; ".join(trig))
     missing = TOOL.missing_tools()
     line(not missing, "required tools", "missing " + ", ".join(missing) if missing else "")
     why = program_problem()
@@ -526,6 +584,8 @@ def cmd_check(cfg, args):
         line(False, "folders", p)
     for f in served(cfg):
         line(os.path.isdir(f), f"allowed folder {f}", "" if os.path.isdir(f) else "not there")
+    if served(cfg) and not cfg["SERVE_KEY"]:
+        print("        no key for the other UNAS yet: `better-unas site-sync connect` over there prints it")
     if not pairs:
         print("        no folders to sync from this UNAS" + ("" if served(cfg) else "; nothing happens until you set some"))
         return 0 if ok else 1
@@ -544,7 +604,7 @@ def cmd_check(cfg, args):
 
 
 def cmd_connect(cfg, args):
-    """Make the key, say what to add on the other UNAS, and test it."""
+    """Make the key, print it for the other UNAS's settings, and test it."""
     if not cfg["OTHER_HOST"]:
         print("Set OTHER_HOST to the other UNAS's address first.")
         return 2
@@ -564,9 +624,11 @@ def cmd_connect(cfg, args):
     try:
         answer = probe(cfg, folders.pairs(cfg), trust_new=first)
     except NotReady as e:
-        print(f"Not connected: {e}.\n\nOn the other UNAS, install site-sync, set SERVE_FOLDERS, and add this one line to\n"
-              f"/root/.ssh/authorized_keys. It lets this key do site-sync's own requests and nothing else:\n\n"
-              f"{key_line(util.read_file(key + '.pub'))}\n\nThen run this again.")
+        print(f"Not connected: {e}.\n\nOn the other UNAS, install site-sync, set SERVE_FOLDERS, and set SERVE_KEY\n"
+              "(Settings > site-sync, \"The other UNAS's key\") to this:\n\n"
+              f"{access.key_part(util.read_file(key + '.pub') or '')}\n\n"
+              "Saving it there lets this key do site-sync's own requests and nothing else. After a hand edit,\n"
+              "run there: better-unas site-sync heal\n\nThen run this again.")
         answer = None
     if first and util.read_file(known):
         _, out = TOOL.sh("ssh-keygen", "-l", "-f", known)
@@ -579,10 +641,6 @@ def cmd_connect(cfg, args):
     bad = [why for why in (pair_problem(cfg, p, answer) for p in folders.pairs(cfg)) if why]
     print("\n".join(bad) if bad else "Next: better-unas site-sync sync --dry-run")
     return 1 if bad else 0
-
-
-def key_line(public):
-    return f'command="/usr/bin/python3 {TOOL.base}/site_sync.py serve",restrict {public}'
 
 
 def served(cfg):
@@ -625,6 +683,19 @@ def cmd_install(args):
               "Logs:        journalctl -t site-sync"))
 
 
+def cmd_uninstall(args):
+    try:
+        had = access.ours(access.read(TOOL.keys_file), TOOL.base)
+    except OSError:
+        had = []
+    code = TOOL.uninstall(args.purge)
+    if had and code == 0:
+        left = access.ours(access.read(TOOL.keys_file), TOOL.base)
+        print(f"Delete the site-sync line in {TOOL.keys_file} yourself: it couldn't be changed." if left
+              else f"Removed the other UNAS's key line from {TOOL.keys_file}.")
+    return code
+
+
 COMMANDS = {"run": cmd_run, "status": cmd_status, "check": cmd_check, "connect": cmd_connect, "sync": cmd_sync,
             "show": cmd_show, "approve": cmd_approve, "heal": cmd_heal, "serve": cmd_serve}
 LOCKED = ("run", "connect", "sync", "approve", "heal")
@@ -641,7 +712,7 @@ def main():
     if args.command == "install":
         return cmd_install(args)
     if args.command == "uninstall":
-        return TOOL.uninstall(args.purge)
+        return cmd_uninstall(args)
     if os.geteuid() != 0:
         print("Run as root.", file=sys.stderr)
         return 2
