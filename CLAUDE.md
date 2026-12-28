@@ -35,7 +35,10 @@ diff for this before pushing.
 
 ## Branches and pull requests
 
-- One branch per pull request, started from the latest `main`. Never push to `main`. The maintainer merges, by squash.
+- One branch per pull request, started from the latest `main`. Never push to `main`. The maintainer merges by
+  squash, the only merge type the repository allows.
+- The commit on `main` is the pull request's title alone, plus one co-author line GitHub adds for Claude. Don't paste commit
+  messages or more co-author lines into it.
 - Name a commit or pull request for the tool and what changed for its user:
   `scrub-repair: count mismatches found by UniFi's own scrubs`.
 
