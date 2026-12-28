@@ -78,14 +78,15 @@ def join_words(words):
     return " ".join(re.sub(r"([\\ ])", r"\\\1", w) for w in words)
 
 
-def arguments(pair, host, ssh, ignore, owners, preview):
-    """Unison's command line for one pair; `ssh` is ssh_options(). The first
-    root is always this UNAS."""
+def arguments(pair, host, ssh, ignore, owners, preview, group):
+    """Unison's command line for one pair; `ssh` is ssh_options(), `group` the
+    number of the group the folder has over there. The first root is always
+    this UNAS."""
     here, there = pair.here, remote_root(host, pair.there)
     args = [here, there, "-ui", "text", "-batch", "-auto", "-terse", "-color", "false", "-log=false",
             "-contactquietly", "-times", "-perms", "-1", "-fastcheck", "true",
             "-ignorelocks",             # the run lock and serve.lock already keep syncs apart
-            "-servercmd", SERVE_WORD, "-sshargs", join_words(ssh)]
+            "-servercmd", f"{SERVE_WORD}-{group}", "-sshargs", join_words(ssh)]
     for name in ignore:
         args += ["-ignore", f"Name {name}"]
     if owners:
@@ -101,11 +102,13 @@ def arguments(pair, host, ssh, ignore, owners, preview):
     return args
 
 
-def run(args, env, limit, tick=lambda: None, every=600, popen=subprocess.Popen):
+def run(args, env, limit, tick=lambda: None, every=600, popen=subprocess.Popen, group=None):
     """Run Unison for at most `limit` seconds, calling tick() every `every`
-    seconds. Returns (exit code, output, stopped). Stopping it is safe: files
-    are swapped in whole, and the next sync carries on."""
-    p = popen([PROGRAM] + args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    seconds. With `group`, the files it makes belong to that group. Returns
+    (exit code, output, stopped). Stopping it is safe: files are swapped in
+    whole, and the next sync carries on."""
+    p = popen([PROGRAM] + args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+              group=group)
     stopped, left = False, limit
     while not stopped:
         try:

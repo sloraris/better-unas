@@ -35,9 +35,16 @@ counts as deleted. Files that differ under the same name are kept twice, as
 above. Files that are the same aren't copied again.
 
 **What is copied:** content, names, dates, permissions and links. Extended
-attributes and access lists are not. New files belong to root unless
-`COPY_OWNERS=yes`, which copies the owner and group *numbers*; use that only
-if each person has the same number on both sides.
+attributes and access lists are not.
+
+**Who owns the copies:** a file that is copied, new or edited, belongs to root
+and to the group the synced folder has on that side. A UniFi Drive share gives
+its people access through that group. A file only its owner may open (mode 600)
+can be opened only by root once it's copied. `COPY_OWNERS=yes` copies the owner
+and group *numbers* instead; use that only if each person has the same number
+on both sides. Choose before a folder's first sync: turned on later, it could
+change who owns the originals, so the folder stops syncing until it's `no`
+again.
 
 ## What keeps files safe
 
@@ -171,8 +178,8 @@ files. Turning the tool off on the side that answers turns the other away.
   answering side uses.
 - That the UNAS's SSH server reads `/root/.ssh/authorized_keys`, and that the
   line comes back after a firmware update.
-- Which owner, permissions and access lists UniFi Drive needs on a file
-  before people can open it, and so whether `COPY_OWNERS` is right for shares.
+- Whether UniFi Drive needs more than the share's group on a file before people
+  can open it, such as an access list.
 - How long comparing a large share takes, and how much memory.
 
 ## Tests

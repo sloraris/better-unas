@@ -148,7 +148,7 @@ class Reading(unittest.TestCase):
     def test_arguments(self):
         def args(rule, preview, owners=False):
             return " ".join(program.arguments(Pair(rule, "/v/m", "/w/m"), "nas", program.ssh_options("/k", "nas", 22),
-                                              ["*.part"], owners, preview))
+                                              ["*.part"], owners, preview, 988))
         there = "ssh://root@nas//w/m"
         for rule in ("two-way", "home-here", "home-there"):
             text = args(rule, True)
@@ -163,6 +163,7 @@ class Reading(unittest.TestCase):
         self.assertIn("-ignore Name *.part", args("two-way", False))
         self.assertNotIn("-owner", args("two-way", False))
         self.assertIn("-owner -group -numericids", args("two-way", False, True))
+        self.assertIn("-servercmd site-sync-serve-988 ", args("two-way", False))
         self.assertNotIn("confirmbigdel", args("two-way", False))       # the empty-side check stays on
 
     def test_the_speed_limit(self):
@@ -214,15 +215,27 @@ class Answering(unittest.TestCase):
                 self.ask(serve.COUNT, {"folder": folder, "paths": [path]})
 
     def test_nothing_else(self):
-        for command in ("", "id", serve.PROBE + "; id", program.SERVE_WORD, serve.SERVE + " -x", "unison -server"):
+        for command in ("", "id", serve.PROBE + "; id", program.SERVE_WORD, "unison -server", "site-sync-serve -server __new-rpc-mode",
+                        "site-sync-serve-988 -server __new-rpc-mode -x", "site-sync-serve-988;id -server __new-rpc-mode",
+                        "site-sync-serve--1 -server __new-rpc-mode"):
             with mock.patch.object(serve, "start_jail") as jail, self.assertRaises(serve.Refused, msg=command):
                 self.ask(command)
             jail.assert_not_called()
 
     def test_no_folder_no_jail(self):
         with mock.patch.object(serve.os, "execvp") as ex, self.assertRaises(serve.Refused):
-            serve.start_jail([os.path.join(self.dir, "gone")], self.dir)
+            serve.start_jail([os.path.join(self.dir, "gone")], self.dir, 0)
         ex.assert_not_called()
+
+    def test_a_sync_gets_the_folders_group_only(self):
+        group = os.stat(self.ok).st_gid
+        with mock.patch.object(serve.os, "execvp") as ex:
+            with self.assertRaisesRegex(serve.Refused, "that group"):
+                self.ask(f"site-sync-serve-{group + 1} -server __new-rpc-mode")
+            ex.assert_not_called()
+            with contextlib.suppress(serve.Refused):       # a real one never comes back
+                self.ask(f"site-sync-serve-{group} -server __new-rpc-mode")
+        self.assertEqual(ex.call_args[0][1][-3:], [self.dir, str(group), self.ok])
 
 
 class Relay(unittest.TestCase):
@@ -296,7 +309,8 @@ class Fake(unittest.TestCase):
         self.t, self.calls, self.published, self.others, self.pings = NOON, [], [], [], []
         self.preview, self.real, self.counts = (0, "", False), (0, "", False), None
         self.other = {"program": "2.53.8", "suite": "v9", "starts": False,
-                      "folders": {self.drive: "ok", self.movies: "ok"}, "owners": {}}
+                      "folders": {self.drive: "ok", self.movies: "ok"},
+                      "owners": {self.drive: "0:988", self.movies: "0:988"}}
         self.keys = os.path.join(self.dir, "ssh", "authorized_keys")
         for name, value in (("base", self.dir), ("keys_file", self.keys), ("state_file", os.path.join(self.dir, "state.json")),
                             ("verify_manifest", lambda: []), ("heal", lambda dry: []), ("trigger_problems", lambda: []),
@@ -330,7 +344,8 @@ class Fake(unittest.TestCase):
             raise self.other
         return self.other if word == serve.PROBE else {"files": self.counts}
 
-    def unison(self, args, env, limit, tick=None):
+    def unison(self, args, env, limit, tick=None, group=None):
+        self.groups = (group, args[args.index("-servercmd") + 1])
         kind = "preview" if "-nocreation" in args else "sync"
         self.calls.append(kind)
         return self.preview if kind == "preview" else self.real
@@ -426,14 +441,14 @@ class Run(Fake):
         self.assertEqual((alert["level"], "didn't answer" in alert["msg"]), ("warning", True))
         self.t = NOON + dt.timedelta(days=3, hours=1)
         self.assertEqual(self.do(), 1)
-        self.other = {"program": "2.53.8", "folders": {self.drive: "ok"}}
+        self.other = {"program": "2.53.8", "folders": {self.drive: "ok"}, "owners": {self.drive: "0:0"}}
         self.t += dt.timedelta(hours=1)
         self.assertEqual((self.do(), self.alerts()), (0, {}))
 
     def test_the_other_side_must_fit(self):
         for change, why in (({"program": "2.50.0"}, "Unison differs"), ({"starts": True}, "both UNAS systems"),
                             ({"folders": {self.drive: "missing"}}, "isn't there on the other"),
-                            ({"folders": {}}, "SERVE_FOLDERS")):
+                            ({"folders": {}}, "SERVE_FOLDERS"), ({"owners": {}}, "who the folder belongs to")):
             with mock.patch.dict(self.other, change):
                 self.assertEqual(self.do("sync"), 1)
             self.assertIn(why, self.rec()["why"])
@@ -442,6 +457,35 @@ class Run(Fake):
         self.do("sync")
         self.assertIn("wrong user", self.rec()["why"])
         self.assertEqual(self.calls, [])
+
+    def test_new_files_get_each_sides_own_group(self):
+        self.do()
+        self.assertEqual(self.groups, (os.stat(self.drive).st_gid, "site-sync-serve-988"))
+
+    def test_owners_cannot_be_turned_on_after_a_sync_without_them(self):
+        self.preview = (1, listing("new file ---->            a  \n"), False)
+        self.real = (0, "(1 item transferred, 0 skipped, 0 failed)", False)
+        st = os.stat(self.drive)
+        self.other["owners"] = {self.drive: f"{st.st_uid}:{st.st_gid}"}
+        owners = dict(TWO_WAY=self.drive, COPY_OWNERS="yes")
+        self.config(MODE="preview", TWO_WAY=self.drive)
+        self.do("sync")
+        self.config(**owners)
+        self.assertEqual(self.do("sync"), 0)                # only previewed before: still free to choose
+        self.config(TWO_WAY=self.drive)
+        real, saved = self.unison, []
+        with mock.patch.object(program, "run", lambda *a, **k: saved.append(ss.load_state().get("without_owners")) or real(*a, **k)):
+            self.do("sync")
+        self.assertEqual(saved, [[], [f"{self.drive}={self.drive}"]])     # noted before the copy starts
+        self.config()
+        self.do()                                           # out of the settings and back doesn't forget it
+        self.config(**owners)
+        self.calls.clear()
+        self.assertEqual(self.do("sync"), 1)
+        self.assertEqual(self.calls, [])
+        self.assertIn("set it back to no", self.rec()["why"])
+        self.config(TWO_WAY=self.drive)
+        self.assertEqual(self.do("sync"), 0)
 
     def test_a_missing_folder_here(self):
         os.rmdir(self.drive)

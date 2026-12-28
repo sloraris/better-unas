@@ -39,6 +39,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import syslog
@@ -205,17 +206,24 @@ def probe(cfg, pairs, trust_new=False):
     return answer
 
 
-def pair_problem(cfg, pair, answer):
+def pair_problem(cfg, pair, answer, state):
     """Why this pair can't sync right now, or None."""
     if not os.path.isdir(pair.here):
         return f"{pair.here} isn't there on this UNAS"
-    state = (answer.get("folders") or {}).get(pair.there)
-    if state == "ok":
+    found = (answer.get("folders") or {}).get(pair.there)
+    if found == "ok":
         mine, theirs = serve.owner(pair.here), (answer.get("owners") or {}).get(pair.there)
+        if not re.fullmatch(r"\d+:\d+", theirs or ""):
+            return "the other UNAS didn't say who the folder belongs to"
+        if cfg["COPY_OWNERS"] and folders.key(pair) in state.get("without_owners", []):
+            # Unison would take every difference in owner for a change on both
+            # sides, and could give the originals to root.
+            return ("COPY_OWNERS was turned on after this folder was synced without it, which could change who owns the "
+                    "original files; set it back to no")
         if cfg["COPY_OWNERS"] and mine != theirs:
             return f"the folder belongs to {mine} here and {theirs} there, so COPY_OWNERS would give files to the wrong user"
         return None
-    if state == "missing":
+    if found == "missing":
         return f"{pair.there} isn't there on the other UNAS"
     return f"the other UNAS doesn't allow {pair.there}; add it to its SERVE_FOLDERS"
 
@@ -226,16 +234,18 @@ def ignored(cfg):
     return [x.strip() for x in cfg["IGNORE"].split(",") if x.strip()]
 
 
-def unison(cfg, alerts, pair, preview, limit, dry=False):
-    args = program.arguments(pair, cfg["OTHER_HOST"], ssh_options(cfg), ignored(cfg), cfg["COPY_OWNERS"], preview)
+def unison(cfg, alerts, pair, group, preview, limit, dry=False):
+    """`group` is the folder's group over there. On each side new files get the
+    group its own folder has."""
+    args = program.arguments(pair, cfg["OTHER_HOST"], ssh_options(cfg), ignored(cfg), cfg["COPY_OWNERS"], preview, group)
     # A long copy holds up the next checks, so the outside monitor hears from here.
     return program.run(args, program.environment(data_dir("archive"), "starter"), limit.total_seconds(),
-                       tick=lambda: TOOL.heartbeat(cfg, alerts, dry))
+                       tick=lambda: TOOL.heartbeat(cfg, alerts, dry), group=os.stat(pair.here).st_gid)
 
 
-def preview(cfg, alerts, pair, limit, dry=False):
+def preview(cfg, alerts, pair, group, limit, dry=False):
     """(items, Plan) of what a sync would do now. Changes nothing in the folders."""
-    code, text, stopped = unison(cfg, alerts, pair, True, limit, dry)
+    code, text, stopped = unison(cfg, alerts, pair, group, True, limit, dry)
     if stopped:
         raise program.ProgramError("comparing the folders took too long; it carries on at the next try")
     found = program.read_preview(code, text)
@@ -260,9 +270,9 @@ def write_list(pair, found, dry):
     util.write_atomic(list_file(pair), text.encode("utf-8", "backslashreplace").decode(), 0o600, NAME)
 
 
-def sync_pair(cfg, alerts, pair, rec, t, limit, dry=False):
+def sync_pair(cfg, alerts, pair, group, state, rec, t, limit, dry=False):
     """Preview one pair and, if nothing holds it back, sync it. Updates rec."""
-    found, plan = preview(cfg, alerts, pair, limit, dry)
+    found, plan = preview(cfg, alerts, pair, group, limit, dry)
     write_list(pair, found, dry)
     rec.update(checked=t.isoformat(), mode=cfg["MODE"], plan=plan._asdict())
     rec.pop("held", None)
@@ -279,7 +289,12 @@ def sync_pair(cfg, alerts, pair, rec, t, limit, dry=False):
     if not found:
         rec.update(ok=t.isoformat(), copied=0, failed=0)
         return
-    code, text, stopped = unison(cfg, alerts, pair, False, limit)
+    # Kept when the folder leaves the settings, as Unison's own records are.
+    without = state.setdefault("without_owners", [])
+    if not cfg["COPY_OWNERS"] and folders.key(pair) not in without:
+        without.append(folders.key(pair))
+        TOOL.save_state(state, dry)         # before anything is copied, in case this run is cut off
+    code, text, stopped = unison(cfg, alerts, pair, group, False, limit)
     if stopped:
         # Not a failure: what was copied stays, and the next check carries on.
         rec.pop("checked")
@@ -363,13 +378,14 @@ def sync_all(cfg, state, alerts, t, wanted, dry=False):
         night = folders.window(cfg["HOME_WINDOW"], began)
         if p.rule != "two-way" and night:
             limit = max(dt.timedelta(minutes=10), night[1] - began)
-        why = pair_problem(cfg, p, answer)
+        why = pair_problem(cfg, p, answer, state)
         try:
             if why:
                 raise NotReady(why)
             if not dry:
                 TOOL.publish_busy([(began, began + limit, f"site-sync copying {name}", "running", "routine")], began)
-            sync_pair(cfg, alerts, p, rec, began, limit, dry)
+            group = int(answer["owners"][p.there].split(":")[1])
+            sync_pair(cfg, alerts, p, group, state, rec, began, limit, dry)
             rec.pop("failing", None), rec.pop("why", None), rec.pop("retry", None)
             log(f"{name}: {outcome(rec)}")
         except (NotReady, program.ProgramError) as e:
@@ -596,7 +612,7 @@ def cmd_check(cfg, args):
         answer = probe(cfg, pairs)
         line(True, "other UNAS", f"answers, with Unison {answer.get('program')}")
         for p in pairs:
-            why = pair_problem(cfg, p, answer)
+            why = pair_problem(cfg, p, answer, load_state())
             line(why is None, f"folder {folders.label(p.here)}", why or RULE_WORDS[p.rule])
     except NotReady as e:
         line(False, "other UNAS", str(e))
@@ -638,7 +654,7 @@ def cmd_connect(cfg, args):
     if answer is None:
         return 1
     print(f"\nConnected. The other UNAS answers with Unison {answer.get('program')}.")
-    bad = [why for why in (pair_problem(cfg, p, answer) for p in folders.pairs(cfg)) if why]
+    bad = [why for why in (pair_problem(cfg, p, answer, load_state()) for p in folders.pairs(cfg)) if why]
     print("\n".join(bad) if bad else "Next: better-unas site-sync sync --dry-run")
     return 1 if bad else 0
 

@@ -35,7 +35,10 @@ HOME_THERE=
 IGNORE=.DS_Store, Thumbs.db, ~$*, *.part
 # yes gives copied files the same owner and group numbers. Only right if each
 # person has the same number on both sides ("id NAME" shows it); if not, their
-# files would belong to someone else there. With no, new files belong to root.
+# files would belong to someone else there. Set it before a folder's first sync:
+# turned on later, it stops the folder. With no, copied files belong to root and
+# to the group the synced folder has there, so whoever can open a share can open
+# them.
 COPY_OWNERS=no
 
 # --- Answering ------------------------------------------------------------------------

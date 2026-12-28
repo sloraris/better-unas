@@ -169,6 +169,64 @@ class RealSync(unittest.TestCase):
         os.chown(f"{self.b}/drive", 99, 99)
         self.assertIn("belongs to 0:0 here and 99:99 there", self.sync(1, f"{self.a}/drive"))
 
+    def owner(self, path):
+        st = os.stat(path)
+        return st.st_uid, st.st_gid
+
+    def test_new_files_get_the_folders_group(self):
+        """Like a share: each side's folder has a group, which opens its files."""
+        for box, gid in ((self.a, 988), (self.b, 977)):
+            os.chown(f"{box}/drive", 988, gid)
+        for box, name in ((self.a, "from-a"), (self.b, "from-b")):
+            write(f"{box}/drive/{name}/f", name)
+            os.chmod(f"{box}/drive/{name}/f", 0o660)
+            os.chmod(f"{box}/drive/{name}", 0o770)
+            for p in (f"{box}/drive/{name}", f"{box}/drive/{name}/f"):
+                os.chown(p, 1000, os.stat(f"{box}/drive").st_gid)
+        self.sync()
+        for path in ("from-a", "from-a/f"):
+            self.assertEqual(self.owner(f"{self.a}/drive/{path}"), (1000, 988))     # the original is left alone
+            self.assertEqual(self.owner(f"{self.b}/drive/{path}"), (0, 977))
+        for path in ("from-b", "from-b/f"):
+            self.assertEqual(self.owner(f"{self.a}/drive/{path}"), (0, 988))
+            self.assertEqual(self.owner(f"{self.b}/drive/{path}"), (1000, 977))
+        # someone who is only in the group can open the copy
+        os.chmod(self.tmp, 0o755)
+        p = subprocess.run(["cat", f"{self.b}/drive/from-a/f"], user=65534, group=977, extra_groups=[], capture_output=True)
+        self.assertEqual(p.stdout, b"from-a", p.stderr)
+        # an edit, and the older version kept beside a clash, too
+        write(f"{self.a}/drive/from-b/f", "older", time.time() - 600)
+        write(f"{self.b}/drive/from-b/f", "newer")
+        self.sync()
+        self.sync()
+        for box, gid in ((self.a, 988), (self.b, 977)):
+            self.assertEqual(len(tree(f"{box}/drive/from-b")), 2)
+            for n in tree(f"{box}/drive/from-b"):
+                self.assertEqual(os.stat(f"{box}/drive/from-b/{n}").st_gid, gid, n)
+
+    def test_turning_owners_on_later_leaves_the_originals(self):
+        write(f"{self.a}/drive/sub/f", "x")
+        for p in ("sub", "sub/f"):
+            os.chown(f"{self.a}/drive/{p}", 1000, 988)
+        self.sync()
+        self.configure(COPY_OWNERS="yes")
+        self.assertIn("set it back to no", self.sync(1, f"{self.a}/drive"))
+        for p in ("sub", "sub/f"):
+            self.assertEqual(self.owner(f"{self.a}/drive/{p}"), (1000, 988))
+            self.assertEqual(self.owner(f"{self.b}/drive/{p}"), (0, 0))
+        self.configure()
+        self.sync()
+
+    def test_turning_owners_off_later_changes_nothing(self):
+        self.configure(COPY_OWNERS="yes")
+        write(f"{self.a}/drive/f", "x")
+        os.chown(f"{self.a}/drive/f", 1000, 988)
+        self.sync()
+        self.configure()
+        self.assertIn("drive: both sides match", self.sync())
+        for box in (self.a, self.b):
+            self.assertEqual(self.owner(f"{box}/drive/f"), (1000, 988))
+
     def test_a_copy_cut_off_carries_on(self):
         with open(f"{self.a}/drive/big", "wb") as f:
             for _ in range(800):

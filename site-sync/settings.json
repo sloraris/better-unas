@@ -104,7 +104,7 @@
           "type": "bool",
           "label": "Copy owners",
           "default": "no",
-          "help": "Give copied files the same owner and group numbers. Only right if each person has the same number on both sides. Off: new files belong to root."
+          "help": "Copy owner and group numbers. Only if each person has the same number on both sides, and only before a folder's first sync. Off: copies get the synced folder's group."
         }
       ]
     },
