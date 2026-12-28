@@ -8,7 +8,6 @@ anything outside the temp folders.
 """
 
 import datetime as dt
-import io
 import json
 import os
 import shutil

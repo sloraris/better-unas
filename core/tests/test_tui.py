@@ -9,7 +9,6 @@ something looks, regenerate them and review the diff:
     UPDATE_SNAPSHOTS=1 python3 -m unittest discover -s core/tests
 """
 
-import contextlib
 import datetime as dt
 import fcntl
 import io
@@ -30,8 +29,8 @@ if ROOT not in sys.path:
 from core import plugins as P                              # noqa: E402
 from core.tui import keys, widgets as W                    # noqa: E402
 from core.tui import __main__ as entry                     # noqa: E402
-from core.tui.app import App, Context                      # noqa: E402
-from core.tui.canvas import headless, TextSurface, Canvas  # noqa: E402
+from core.tui.app import App                      # noqa: E402
+from core.tui.canvas import headless  # noqa: E402
 from core.tui.lock import LockBusy, run_lock               # noqa: E402
 from core.tui.terminal import HeadlessTerminal, ScriptDone  # noqa: E402
 from core.tui.theme import Theme, color_wanted              # noqa: E402
