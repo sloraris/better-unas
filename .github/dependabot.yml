@@ -1,0 +1,10 @@
+# One pull request a month for the CI's actions. The tools themselves have no dependencies.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      monthly:
+        patterns: ["*"]

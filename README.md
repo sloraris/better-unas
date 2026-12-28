@@ -229,3 +229,4 @@ Every tool follows these, so they behave alike:
 - **Tests run anywhere.** Logic and screens are tested against anonymized API
   samples with the NAS faked: `python3 -m unittest discover -s tests` in a
   tool's folder, `python3 -m unittest discover -s core/tests` for the core.
+  [CLAUDE.md](CLAUDE.md) has every check to run before a change.
