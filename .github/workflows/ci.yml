@@ -38,6 +38,10 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: scrub-repair
         run: python -m unittest discover -s tests
+      - name: site-sync
+        if: ${{ !cancelled() }}
+        working-directory: site-sync
+        run: python -m unittest discover -s tests
       - name: smart-scheduler
         if: ${{ !cancelled() }}
         working-directory: smart-scheduler

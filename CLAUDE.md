@@ -8,7 +8,7 @@ conventions" section is the rules every tool follows. This file covers how to ch
 ```bash
 ruff check                                        # pip install ruff==0.16.9
 python3 -m unittest discover -s core/tests
-for t in health-monitor scrub-repair smart-scheduler; do (cd $t && python3 -m unittest discover -s tests); done
+for t in health-monitor scrub-repair site-sync smart-scheduler; do (cd $t && python3 -m unittest discover -s tests); done
 ```
 
 - Use Python 3.13, which is what the UNAS ships. CI runs the same checks on every pull request.
@@ -18,7 +18,8 @@ for t in health-monitor scrub-repair smart-scheduler; do (cd $t && python3 -m un
 
 ## Rules
 
-- **Python standard library and what the firmware ships.** No pip, no `apt`, no binaries on the NAS.
+- **Python standard library and what the firmware ships.** No pip, no `apt`. The README's "Nothing to install" rule says
+  when a tool may ship one self-contained program, and with what.
 - **A tool's scheduled run and CLI never import the TUI, and no tool imports another.** Shared code goes in `core/lib/`. Read the
   [plugin contract](docs/plugin-contract.md) before changing how a tool and the core meet, and update it in the same
   change.

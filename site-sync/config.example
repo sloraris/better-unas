@@ -1,0 +1,63 @@
+# site-sync settings. Every line is optional; an empty file uses the defaults
+# shown here. Changes take effect on the next check (every 15 minutes).
+# Check your edits with:  better-unas site-sync check
+
+# "no" removes the timer on the next check and turns the other UNAS away.
+# Changing Enabled in Settings does this when you save. After a hand edit back
+# to "yes", run install.sh.
+ENABLED=yes
+
+# preview  compare the folders and show what a sync would do; change nothing
+# sync     copy too
+MODE=preview
+
+# --- The other UNAS -------------------------------------------------------------------
+# Set these, and the folders below, on ONE UNAS only: it starts every sync.
+# Then run:  better-unas site-sync connect
+OTHER_HOST=
+OTHER_PORT=22
+# The most to send to the other UNAS, and to get from it at the same time, in
+# megabits a second. 0: no limit.
+SPEED_LIMIT=0
+
+# --- Folders --------------------------------------------------------------------------
+# Full paths, comma-separated. When a folder's path isn't the same on both
+# sides, write /path/here=/path/there. A folder gets one rule, and no folder may
+# be inside another. Paths with a comma or an equals sign can't be used.
+#
+# Changes on either side go to the other, deletions too.
+TWO_WAY=
+# This UNAS has the original. The other side may add files, nothing else.
+HOME_HERE=
+# The other UNAS has the original. This side may add files, nothing else.
+HOME_THERE=
+# Names that are never synced, comma-separated. * stands for anything.
+IGNORE=.DS_Store, Thumbs.db, ~$*, *.part
+# yes gives copied files the same owner and group numbers. Only right if each
+# person has the same number on both sides ("id NAME" shows it); if not, their
+# files would belong to someone else there. Set it before a folder's first sync:
+# turned on later, it stops the folder. With no, copied files belong to root and
+# to the group the synced folder has there, so whoever can open a share can open
+# them.
+COPY_OWNERS=no
+
+# --- Answering ------------------------------------------------------------------------
+# Set these on the UNAS that only answers.
+# The folders the other one may sync.
+SERVE_FOLDERS=
+# The other one's key, as "better-unas site-sync connect" prints it there. It's
+# kept in /root/.ssh/authorized_keys, where it can only make site-sync's own
+# requests, and put back if a firmware update removes it. Empty takes it out.
+# After a hand edit, run:  better-unas site-sync heal
+SERVE_KEY=
+
+# --- When -----------------------------------------------------------------------------
+# Hours between syncs of the two-way folders.
+TWO_WAY_EVERY=1
+# Folders with a home side sync once inside this window each night (local time).
+HOME_WINDOW=01:00-07:00
+
+# --- Safety ---------------------------------------------------------------------------
+# A sync that would delete or replace more files than this waits for you:
+#   better-unas site-sync approve FOLDER
+MAX_CHANGES=50

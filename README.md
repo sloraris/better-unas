@@ -21,6 +21,7 @@ plain commands for scripts.
 | [smart-scheduler](smart-scheduler/) | Schedules UniFi Drive's own extended SMART tests: per-drive intervals that shorten on warning signs, avoids scrubs, UniFi backups, rebuilds and busy drives | Tested on a UNAS Pro |
 | [health-monitor](health-monitor/) | Early warning when a drive or filesystem error count rises: watched SMART counters on every drive in a bay, btrfs device errors and parity-check mismatches, every 15 minutes | Tested on a UNAS Pro |
 | [scrub-repair](scrub-repair/) | Finds damaged files from btrfs checksum errors (and read-only scrubs, urgent or scheduled), then restores a verified copy from UniFi Cloud backups or your own backup folders, after you confirm | Tested on a UNAS Pro |
+| [site-sync](site-sync/) | Keeps folders on two UNAS systems the same over SSH, in the same layout: two-way, or following a home side | Not yet run on a UNAS |
 
 ## Install
 
@@ -85,7 +86,7 @@ keys and `q` quits. The terminal needs to be at least 80x28; the app asks a
 smaller one to grow where the terminal allows it. Colors follow your
 terminal (green good, yellow planned or warning, red failed, dim past), the
 words always say the same thing, and `NO_COLOR` is respected. The tabs depend
-on which tools are installed: with all three you get Home, Calendar, Damaged,
+on which tools are installed: with the first three you get Home, Calendar, Damaged,
 Drives, Alerts and Settings. The sample below and the captures show
 smart-scheduler alone.
 
@@ -204,8 +205,13 @@ Every tool follows these, so they behave alike:
   core library, never the TUI. The TUI loads the tool's `settings.json`
   (forms) and `plugin.py` (Home card, alerts, its own screens); removing
   `plugin.py` doesn't break the tool.
-- **Firmware-only dependencies.** Python 3 standard library plus tools already
-  in the firmware. No `apt`, no pip, no binaries.
+- **Nothing to install.** Python 3 standard library plus tools already in the
+  firmware. No `apt`, no pip, and nothing that needs a package the firmware
+  doesn't have. When the firmware has nothing safe for a job, a tool may ship
+  a program of its own: one self-contained file that needs only the kernel,
+  at a fixed version, with its checksum, license and the script that builds it
+  from source. It stays in the tool's folder, and the tool checks it before
+  each use ([site-sync/bin](site-sync/bin/README.md) is the one there is).
 - **The config file is the source of truth.** Plain `KEY=VALUE`, still
   hand-editable. The Settings tab changes only the lines you edit and keeps
   your comments.
@@ -213,6 +219,8 @@ Every tool follows these, so they behave alike:
   timer and a cron line in `/etc`), restored from templates in its folder if
   they go missing. The run also restores the suite's `better-unas` command
   link if it's missing, but leaves a link or file that isn't better-unas's.
+  site-sync also keeps one line in root's `authorized_keys`, on the UNAS that
+  answers.
 - **It repairs only what it owns.** It checks its own files against a manifest
   before self-healing, and reports anything it doesn't own instead of fixing it.
 - **Off switches are respected.** `ENABLED=no`, uninstalling, or removing

@@ -38,7 +38,7 @@ RELEASE_DIR = ".release"
 SWAP_DIR = ".swap"
 UNINSTALLED = "tool.conf.uninstalled"
 # Always kept when a tool's files are replaced (plus its manifest CONFIG and LOCK).
-KEEP = ("config", "state.json", ".lock", "busy.json", "history", UNINSTALLED)
+KEEP = ("config", "state.json", ".lock", "busy.json", "history", "data", UNINSTALLED)
 # Suite files copied from a release into the home. The entry point is handled apart.
 CORE_ITEMS = ("core", "README.md")
 # How long replacing a tool's files waits for its scheduled run to finish.
