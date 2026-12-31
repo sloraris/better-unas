@@ -4,8 +4,9 @@ Keeps folders on two UNAS systems the same, in the same layout: no "Backup
 of" folders, no backup format, only the same files at both places. Copying
 happens over SSH, through whatever link already joins your sites.
 
-**Not yet run on a UNAS.** Try it on [throwaway folders](#try-it-on-throwaway-folders)
-first. It copies nothing until you turn `MODE` to `sync`.
+Tested between two UNAS systems, on test folders and not yet on UniFi Drive
+shares. Try it on [throwaway folders](#try-it-on-throwaway-folders) first. It
+copies nothing until you turn `MODE` to `sync`.
 
 > **This isn't a backup.** A deletion on one side becomes a deletion on the
 > other. Turn on UniFi Drive's snapshots for the shares you sync, on both
@@ -172,12 +173,8 @@ files. Turning the tool off on the side that answers turns the other away.
 
 ## Not yet checked on hardware
 
-- That Unison starts on a UNAS. It was tested in an emulator with the same
-  kind of processor.
-- That the UNAS kernel allows the private view (`unshare`, `mount`) the
-  answering side uses.
-- That the UNAS's SSH server reads `/root/.ssh/authorized_keys`, and that the
-  line comes back after a firmware update.
+- That the key line in `/root/.ssh/authorized_keys` comes back after a firmware
+  update. It does when the line is deleted.
 - Whether UniFi Drive needs more than the share's group on a file before people
   can open it, such as an access list.
 - How long comparing a large share takes, and how much memory.

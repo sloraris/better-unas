@@ -21,7 +21,7 @@ plain commands for scripts.
 | [smart-scheduler](smart-scheduler/) | Schedules UniFi Drive's own extended SMART tests: per-drive intervals that shorten on warning signs, avoids scrubs, UniFi backups, rebuilds and busy drives | Tested on a UNAS Pro |
 | [health-monitor](health-monitor/) | Early warning when a drive or filesystem error count rises: watched SMART counters on every drive in a bay, btrfs device errors and parity-check mismatches, every 15 minutes | Tested on a UNAS Pro |
 | [scrub-repair](scrub-repair/) | Finds damaged files from btrfs checksum errors (and read-only scrubs, urgent or scheduled), then restores a verified copy from UniFi Cloud backups or your own backup folders, after you confirm | Tested on a UNAS Pro |
-| [site-sync](site-sync/) | Keeps folders on two UNAS systems the same over SSH, in the same layout: two-way, or following a home side | Not yet run on a UNAS |
+| [site-sync](site-sync/) | Keeps folders on two UNAS systems the same over SSH, in the same layout: two-way, or following a home side | Tested between two UNAS systems, on test folders |
 
 ## Install
 
