@@ -1,0 +1,48 @@
+# The checks in CLAUDE.md, on the Python version the UNAS ships.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Lint
+        run: pip install ruff==0.16.9 && ruff check
+      # Each suite runs even if an earlier one failed.
+      - name: core
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s core/tests
+      - name: health-monitor
+        if: ${{ !cancelled() }}
+        working-directory: health-monitor
+        run: python -m unittest discover -s tests
+      - name: scrub-repair
+        if: ${{ !cancelled() }}
+        working-directory: scrub-repair
+        run: python -m unittest discover -s tests
+      - name: site-sync
+        if: ${{ !cancelled() }}
+        working-directory: site-sync
+        run: python -m unittest discover -s tests
+      - name: smart-scheduler
+        if: ${{ !cancelled() }}
+        working-directory: smart-scheduler
+        run: python -m unittest discover -s tests

@@ -8,7 +8,6 @@ run's reads, triggers and pings are faked.
 """
 
 import argparse
-import datetime as dt
 import importlib.util
 import json
 import os

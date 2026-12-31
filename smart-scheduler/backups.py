@@ -117,7 +117,7 @@ def run_query(cols):
     finished = _time_expr("finished_at", have["finished_at"])
     assert not any(_forbidden(c) for c in RUN_COLUMNS)
     if have["started_at"] in NUMBER_TYPES:
-        recent = f"started_at > 0"   # can't tell seconds from milliseconds in SQL; filtered in Python
+        recent = "started_at > 0"   # can't tell seconds from milliseconds in SQL; filtered in Python
     else:
         recent = f"started_at > now() - interval '{HISTORY_DAYS} days'"
     return (f"SELECT task_id::text, {started}, {finished}, status::text FROM {RUNS_TABLE} "
