@@ -54,3 +54,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python .github/linked_issue.py --exempt-title 'Release v\d+\.\d+\.\d+'
+
+  # Actual syncs over SSH, with the program site-sync ships. It's for arm64, like the UNAS.
+  real-sync:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: site-sync, real syncs
+        working-directory: site-sync
+        run: sudo env SITE_SYNC_REAL=bin/unison-arm64 "$(command -v python)" -m unittest tests.test_real -v

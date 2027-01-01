@@ -186,5 +186,6 @@ cd site-sync && python3 -m unittest discover -s tests
 ```
 
 `tests/test_real.py` runs real syncs between two copies of the suite on one
-Linux machine, over SSH. It is skipped unless you give it a program to run;
-the file says how.
+Linux machine, over SSH. CI runs it on every pull request, with the program in `bin`
+on an arm64 machine. Elsewhere it is skipped unless you give it a program to
+run; the file says how.
