@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -46,3 +48,9 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: smart-scheduler
         run: python -m unittest discover -s tests
+      # Last, so a missing link never stops the checks above.
+      - name: Linked issue
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python .github/linked_issue.py --exempt-title 'Release v\d+\.\d+\.\d+'
