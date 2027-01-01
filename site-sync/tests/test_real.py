@@ -1,7 +1,8 @@
 """Real syncs: two copies of the suite on this machine, joined by a real sshd
 on the loopback address, with the forced command and the jail. Skipped unless
-SITE_SYNC_REAL names a Unison program that runs here. Needs root, Linux, sshd.
-Run from the site-sync folder:
+SITE_SYNC_REAL names a Unison program that runs here. Once it's set, nothing is
+skipped: without root, Linux and sshd the tests fail. CI runs them on an arm64
+machine with the shipped file. By hand, run from the site-sync folder:
 
     sudo sh bin/build.sh --host                    # prints where it put the program
     sudo SITE_SYNC_REAL=/path/to/it python3 -m unittest tests.test_real -v
@@ -48,8 +49,13 @@ def tree(top):
     return sorted(os.path.relpath(os.path.join(r, f), top) for r, _, fs in os.walk(top) for f in fs)
 
 
-@unittest.skipUnless(REAL and os.geteuid() == 0, "set SITE_SYNC_REAL and run as root")
+@unittest.skipUnless(REAL, "set SITE_SYNC_REAL and run as root")
 class RealSync(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if os.geteuid() != 0:
+            raise RuntimeError("SITE_SYNC_REAL is set, but these tests need root")
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="site-sync-test-")
         self.addCleanup(shutil.rmtree, self.tmp)

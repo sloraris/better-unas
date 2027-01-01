@@ -20,7 +20,8 @@ python3 -m unittest discover -s core/tests
 for t in health-monitor scrub-repair site-sync smart-scheduler; do (cd $t && python3 -m unittest discover -s tests); done
 ```
 
-- Use Python 3.13, which is what the UNAS ships. CI runs the same checks on every pull request.
+- Use Python 3.13, which is what the UNAS ships. CI runs the same checks on every pull request,
+  and site-sync's real syncs too, which the commands above skip.
 - The tests fake the NAS, so passing them doesn't show that a change works on one. Say in the pull request whether it
   ran on a real UNAS.
 - After changing a screen, regenerate the captures with `python3 docs/screens/make.py`.
