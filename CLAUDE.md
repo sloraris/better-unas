@@ -3,6 +3,15 @@
 Small tools for UniFi's UNAS systems, run as root on people's NAS. The README explains what they do, and its "Shared
 conventions" section is the rules every tool follows. This file covers how to change them.
 
+## Start from an issue
+
+Before changing anything, use the `plan-with-tickets` skill. Without that skill, find or open a GitHub issue for the change.
+Link it in the pull request's description with `Closes #n`, or `Part of #n` if more is left to do. CI looks for the link.
+Release pull requests, bots and outside contributors don't need one.
+
+Plans, steps and status live in issues, not in this file. The [label doc](docs/agents/triage-labels.md) says what each
+issue label means.
+
 ## Checks before every commit
 
 ```bash
