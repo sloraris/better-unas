@@ -20,5 +20,8 @@ Which part of Better UNAS it's about. An issue can have more than one.
 | ----------------- | ------------------------------------------------------------------ |
 | `core`            | The `better-unas` command, installing, updates and the shared code |
 | `tui`             | The terminal app's screens                                         |
+| `health-monitor`  | The health-monitor tool                                            |
+| `scrub-repair`    | The scrub-repair tool                                              |
+| `site-sync`       | The site-sync tool                                                 |
 | `smart-scheduler` | The smart-scheduler tool                                           |
 | `planner`         | How smart-scheduler decides which night each drive is tested       |
